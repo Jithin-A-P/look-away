@@ -13,9 +13,10 @@ use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSString, NSTimer, NSURL};
 
 use crate::config::{
-    BlinkPosition, BlinkStyle, Config, BLINK_PRESETS, LOOK_AWAY_DURATIONS, LOOK_AWAY_PRESETS,
+    BlinkPosition, BlinkStyle, Config, Mascot, BLINK_PRESETS, LOOK_AWAY_DURATIONS,
+    LOOK_AWAY_PRESETS,
 };
-use crate::mascot::{create_menu_bar_icon, OwlPose};
+use crate::mascot::{create_menu_bar_icon, MascotPose};
 use crate::overlay::{BlinkOverlay, BlinkViewData, LookAwayOverlay, LookAwayViewData};
 use crate::state::{
     blink_peek_pose, ease_out_cubic, format_duration_short, perched_blink_amount, SchedulerState,
@@ -65,9 +66,10 @@ define_class!(
                         ov.show(
                             s.config.blink_position,
                             BlinkViewData {
-                                pose: OwlPose {
+                                mascot: s.config.mascot,
+                                pose: MascotPose {
                                     alpha: s.config.blink_opacity * 0.85,
-                                    ..OwlPose::default()
+                                    ..MascotPose::default()
                                 },
                                 ..BlinkViewData::default()
                             },
@@ -80,7 +82,7 @@ define_class!(
 
             match self.ivars().launch_action {
                 LaunchAction::Normal => {
-                    // Greet the user with a gentle first blink so they immediately see Pipo working!
+                    // Greet the user with a gentle first blink so they immediately see their avatar working!
                     let now = Instant::now();
                     self.ivars().state.borrow_mut().trigger_blink(now);
                 }
@@ -179,6 +181,22 @@ define_class!(
                 ov.hide();
             }
             self.refresh_menu_state();
+        }
+
+        #[unsafe(method(setMascot:))]
+        fn on_set_mascot(&self, sender: &NSMenuItem) {
+            let all = Mascot::all();
+            let idx = (sender.tag().max(0) as usize).min(all.len() - 1);
+            let selected = all[idx];
+            {
+                let mut s = self.ivars().state.borrow_mut();
+                s.config.mascot = selected;
+                let _ = s.config.save();
+                if !s.look_away_active && !s.is_paused(Instant::now()) {
+                    s.trigger_blink(Instant::now());
+                }
+            }
+            self.rebuild_menu();
         }
 
         #[unsafe(method(setBlinkInterval:))]
@@ -341,9 +359,13 @@ impl AppDelegate {
         let bar = NSStatusBar::systemStatusBar();
         let item = bar.statusItemWithLength(NSVariableStatusItemLength);
         if let Some(btn) = item.button(mtm) {
-            let icon = create_menu_bar_icon(false);
+            let mascot = self.ivars().state.borrow().config.mascot;
+            let icon = create_menu_bar_icon(mascot, false);
             btn.setImage(Some(&icon));
-            btn.setToolTip(Some(&NSString::from_str("LookAway — Pipo Eye Care")));
+            btn.setToolTip(Some(&NSString::from_str(&format!(
+                "LookAway — {} Eye Care",
+                mascot.name()
+            ))));
         }
         *self.ivars().status_item.borrow_mut() = Some(item);
         self.rebuild_menu();
@@ -382,6 +404,24 @@ impl AppDelegate {
 
         // Config submenus.
         let cfg = self.ivars().state.borrow().config.clone();
+
+        let avatar_menu = NSMenu::new(mtm);
+        for (i, mascot) in Mascot::all().iter().enumerate() {
+            avatar_menu.addItem(&self.make_item(
+                mtm,
+                mascot.menu_label(),
+                sel!(setMascot:),
+                i as isize,
+                target_obj,
+                cfg.mascot == *mascot,
+            ));
+        }
+        let avatar_parent = NSMenuItem::new(mtm);
+        avatar_parent.setTitle(&NSString::from_str("Avatar"));
+        avatar_parent.setSubmenu(Some(&avatar_menu));
+        menu.addItem(&avatar_parent);
+
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let blink_menu = NSMenu::new(mtm);
         for &(secs, label) in BLINK_PRESETS {
@@ -536,7 +576,7 @@ impl AppDelegate {
     }
 
     fn start_timer(&self) {
-        // 30 FPS tick gives buttery-smooth owl blinks, cloud drifts, and progress ring sweeps
+        // 30 FPS tick gives buttery-smooth avatar blinks, cloud drifts, and progress ring sweeps
         // while keeping background CPU usage tiny (~<0.3%).
         let target_obj: &AnyObject = self.as_ref();
         let timer = unsafe {
@@ -555,13 +595,14 @@ impl AppDelegate {
         let now = Instant::now();
         let idle_secs = query_system_idle_secs();
 
-        let (events, style, opacity, position, paused, total_time, blink_active, blink_progress, look_away_active, break_progress, secs_left, breaks_completed) = {
+        let (events, mascot, style, opacity, position, paused, total_time, blink_active, blink_progress, look_away_active, break_progress, secs_left, breaks_completed) = {
             let mut s = self.ivars().state.borrow_mut();
             let anim_dur = match s.config.blink_style {
                 BlinkStyle::PeekAndFade => BLINK_PEEK_DURATION,
                 BlinkStyle::Perched => BLINK_PERCHED_PULSE_DURATION,
             };
             let ev = s.tick(now, idle_secs, anim_dur);
+            let mascot = s.config.mascot;
             let style = s.config.blink_style;
             let opacity = s.config.blink_opacity;
             let position = s.config.blink_position;
@@ -575,6 +616,7 @@ impl AppDelegate {
             let breaks_completed = s.breaks_completed;
             (
                 ev,
+                mascot,
                 style,
                 opacity,
                 position,
@@ -608,19 +650,20 @@ impl AppDelegate {
             if let Some(ov) = self.ivars().look_away_overlay.borrow().as_ref() {
                 let fade = ease_out_cubic((break_progress / 0.05).min(1.0))
                     * ease_out_cubic(((1.0 - break_progress) / 0.04).min(1.0));
-                // Slow calming blinks every ~4 seconds while Pipo watches the horizon.
+                // Slow calming blinks every ~4 seconds while the avatar watches the horizon.
                 let cycle = total_time % 4.2;
-                let owl_blink = if cycle > 3.55 {
+                let mascot_blink = if cycle > 3.55 {
                     perched_blink_amount((cycle - 3.55) / 0.65)
                 } else {
                     0.0
                 };
                 let tip_index = (breaks_completed as usize) % 4;
                 ov.update(&LookAwayViewData {
+                    mascot,
                     progress: break_progress,
                     secs_left,
                     time: total_time,
-                    owl_blink,
+                    mascot_blink,
                     fade_alpha: fade,
                     tip_index,
                     is_primary: true,
@@ -636,7 +679,8 @@ impl AppDelegate {
                             ov.show(
                                 position,
                                 BlinkViewData {
-                                    pose: OwlPose {
+                                    mascot,
+                                    pose: MascotPose {
                                         blink,
                                         gaze_x: 0.0,
                                         gaze_y: 0.04,
@@ -661,7 +705,8 @@ impl AppDelegate {
                             ov.show(
                                 position,
                                 BlinkViewData {
-                                    pose: OwlPose {
+                                    mascot,
+                                    pose: MascotPose {
                                         blink,
                                         gaze_x: (total_time * 0.4).sin() * 0.16,
                                         gaze_y: 0.0,
@@ -686,7 +731,8 @@ impl AppDelegate {
                     ov.show(
                         position,
                         BlinkViewData {
-                            pose: OwlPose {
+                            mascot,
+                            pose: MascotPose {
                                 blink: 0.0,
                                 gaze_x: (total_time * 0.4).sin() * 0.18,
                                 gaze_y: (total_time * 0.25).cos() * 0.06,
@@ -722,10 +768,11 @@ impl AppDelegate {
     fn show_look_away_overlay(&self, now: Instant) {
         let s = self.ivars().state.borrow();
         let data = LookAwayViewData {
+            mascot: s.config.mascot,
             progress: s.break_progress(now),
             secs_left: s.break_remaining_secs(now).ceil() as u64,
             time: s.total_time,
-            owl_blink: 0.0,
+            mascot_blink: 0.0,
             fade_alpha: 0.05,
             tip_index: (s.breaks_completed as usize) % 4,
             is_primary: true,
@@ -747,11 +794,12 @@ impl AppDelegate {
 
     fn refresh_menu_state(&self) {
         let now = Instant::now();
-        let (paused, status_text) = {
+        let (mascot, paused, status_text) = {
             let s = self.ivars().state.borrow();
+            let mascot = s.config.mascot;
             let paused = s.is_paused(now);
             let txt = if let Some(pause_msg) = s.format_pause_remaining(now) {
-                format!("{pause_msg}  •  Pipo is resting")
+                format!("{pause_msg}  •  {} is resting", mascot.name())
             } else if s.last_idle_reset {
                 "Idle detected — timers ready".to_string()
             } else if s.look_away_active {
@@ -768,7 +816,7 @@ impl AppDelegate {
                 };
                 format!("{look_str}  •  {blink_str}")
             };
-            (paused, txt)
+            (mascot, paused, txt)
         };
 
         if let Some(label_item) = self.ivars().status_label_item.borrow().as_ref() {
@@ -783,8 +831,12 @@ impl AppDelegate {
         }
         if let Some(status_item) = self.ivars().status_item.borrow().as_ref() {
             if let Some(btn) = status_item.button(self.mtm()) {
-                let icon = create_menu_bar_icon(paused);
+                let icon = create_menu_bar_icon(mascot, paused);
                 btn.setImage(Some(&icon));
+                btn.setToolTip(Some(&NSString::from_str(&format!(
+                    "LookAway — {} Eye Care",
+                    mascot.name()
+                ))));
             }
         }
     }

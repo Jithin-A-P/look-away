@@ -1,8 +1,21 @@
-# LookAway 🦉
+# LookAway
 
-A lightweight, native macOS **Rust** menu-bar app featuring **Pipo the Owl**, a cute animated vector mascot that floats above any app (including fullscreen spaces) to remind you to **blink fully** and **look away** from your screen.
+A lightweight, native macOS **Rust** menu-bar app featuring **4 selectable animated vector avatars**—**Pipo the Owl**, **Momo the Cat**, **Boba the Frog**, and **Mochi the Bunny**—that float above any app (including fullscreen spaces) to remind you to **blink fully** and **look away** from your screen.
 
 No Electron, no Dock icon clutter, no external image assets—just pure Retina AppKit + CoreGraphics drawing compiled into a tiny native binary.
+
+---
+
+## Meet the Avatars
+
+Switch companions anytime from the menu bar under **Avatar**. Your choice updates the blink overlay, the 20-20-20 horizon scene, and the matching Light/Dark Mode menu bar template icon—and persists automatically to your config file.
+
+| Avatar | Config Key | Style |
+| :--- | :--- | :--- |
+| **Pipo the Owl** *(Default)* | `owl` | Sage-slate plumage, ear tufts, scalloped belly, honey beak |
+| **Momo the Cat** | `cat` | Warm ginger tabby, pointed pink ears, whiskers, swaying curled tail |
+| **Boba the Frog** | `frog` | Matcha-sage plump frog, raised expressive eyes, gentle smile, lilypad leaf |
+| **Mochi the Bunny** | `bunny` | Soft cream-oat bunny, tall blush-lined ears, fluffy cotton tail |
 
 ---
 
@@ -22,7 +35,7 @@ No Electron, no Dock icon clutter, no external image assets—just pure Retina A
 ### Default Settings
 - **Blink reminder:** every **8 seconds** *(sweet spot right before the 8–12 s dry-eye drop-off without feeling noisy)*
   - Presets in menu bar: `5s (Clinical Trial / WinkWell)`, `8s (Balanced • Default)`, `10s (Gentle)`, `15s (Light)`, `Off`
-  - Two styles: **Peek & Fade** (glides in, full blink squeeze with sparkles, fades out) or **Keep Mascot Perched** (Pipo gently breathes & blinks in the corner)
+  - Two styles: **Peek & Fade** (glides in, full blink squeeze with sparkles, fades out) or **Keep Mascot Perched** (your chosen avatar gently breathes & blinks in the corner)
   - 5 positions: Bottom Right, Bottom Left, Top Right, Top Left, Top Center
 - **Look-away break:** every **20 minutes**, lasting **20 seconds**
   - Presets: `15 min`, `20 min (20-20-20 • Default)`, `30 min`, `45 min`, `Off`
@@ -33,9 +46,10 @@ No Electron, no Dock icon clutter, no external image assets—just pure Retina A
 
 ## Features
 
-- **Pure Background Menu Bar App** (`NSApplicationActivationPolicy::Accessory` / `LSUIElement = true`) with a template owl icon that adapts to Light & Dark Mode.
+- **Pure Background Menu Bar App** (`NSApplicationActivationPolicy::Accessory` / `LSUIElement = true`) with a template icon matching your active avatar that adapts to Light & Dark Mode.
+- **4 Selectable Avatars:** pick between **Pipo the Owl**, **Momo the Cat**, **Boba the Frog**, and **Mochi the Bunny** straight from the menu bar (`Avatar` submenu) with an instant blink preview.
 - **Above Everything, Click-Through Blink Overlay:** `NSPanel` configured at `NSScreenSaverWindowLevel` with `CanJoinAllSpaces | FullScreenAuxiliary | Stationary | IgnoresCycle` and `ignoresMouseEvents = true`, so it never steals focus or blocks clicks—even over fullscreen videos or editors.
-- **Multi-Monitor Look-Away Break Overlay:** spans all connected displays with a calming twilight backdrop, animated horizon scene (drifting clouds, twinkling stars, glowing distant sun, layered hills), Pipo gazing into the distance, a smooth circular countdown ring, rotating eye-care tips, and **Skip Break** / **Snooze 5 min** buttons.
+- **Multi-Monitor Look-Away Break Overlay:** spans all connected displays with a calming twilight backdrop, animated horizon scene (drifting clouds, twinkling stars, glowing distant sun, layered hills), your chosen avatar gazing into the distance, a smooth circular countdown ring, rotating eye-care tips, and **Skip Break** / **Snooze 5 min** buttons.
 - **Optional Gentle Chime:** off by default; toggleable in the menu bar.
 - **Persistent Settings:** saved automatically to `~/Library/Application Support/LookAway/config.conf`.
 
@@ -78,7 +92,7 @@ cp -R target/release/LookAway.app /Applications/
 - `src/main.rs` — CLI flags and AppKit accessory launch loop
 - `src/config.rs` — Settings struct, presets, and config file load/save
 - `src/state.rs` — Scheduler state machine, idle handling, and blink/fade easing math
-- `src/mascot.rs` — Procedural Retina vector renderer for **Pipo the Owl**, horizon scene, progress ring, and menu bar icon
+- `src/mascot.rs` — Procedural Retina vector renderer for all 4 avatars (**Pipo**, **Momo**, **Boba**, **Mochi**), horizon scene, progress ring, and matching menu bar icons
 - `src/overlay.rs` — Floating click-through blink panel and multi-monitor look-away break panels
 - `src/app.rs` — `NSApplicationDelegate`, menu bar UI, actions, and `CGEventSource` idle polling
 - `scripts/bundle_app.sh` — Packages `target/release/LookAway.app` with `LSUIElement = true`

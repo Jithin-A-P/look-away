@@ -13,13 +13,16 @@ use config::Config;
 
 fn print_help() {
     println!(
-        "LookAway — Cute macOS background eye-care companion (Pipo the Owl)\n\
+        "LookAway — Cute macOS background eye-care companion\n\
+         \n\
+         Avatars: Pipo the Owl, Momo the Cat, Boba the Frog, Mochi the Bunny\n\
+         (switch anytime from the menu bar)\n\
          \n\
          USAGE:\n\
            look-away [OPTIONS]\n\
          \n\
          OPTIONS:\n\
-           --preview-blink   Launch and immediately show Pipo's blink overlay\n\
+           --preview-blink   Launch and immediately show the blink reminder overlay\n\
            --preview-break   Launch and immediately show the 20-20-20 look-away overlay\n\
            --stats           Print the clinical eye-health research behind the defaults\n\
            -h, --help        Show this help message\n"
