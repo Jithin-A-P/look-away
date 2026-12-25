@@ -82,3 +82,9 @@ cp -R target/release/LookAway.app /Applications/
 - `src/overlay.rs` — Floating click-through blink panel and multi-monitor look-away break panels
 - `src/app.rs` — `NSApplicationDelegate`, menu bar UI, actions, and `CGEventSource` idle polling
 - `scripts/bundle_app.sh` — Packages `target/release/LookAway.app` with `LSUIElement = true`
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
