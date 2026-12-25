@@ -2,7 +2,7 @@
 name = "look-away"
 version = "0.1.0"
 edition = "2021"
-description = "A cute macOS background menu bar app with Pipo the Owl reminding you to blink and look away (20-20-20 rule)"
+description = "A cute macOS background menu bar app with 4 selectable animated avatars reminding you to blink and look away (20-20-20 rule)"
 license = "MIT"
 repository = "https://github.com/Jithin-A-P/look-away"
 

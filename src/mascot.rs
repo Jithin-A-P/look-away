@@ -11,36 +11,38 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGContext;
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
-/// Pose parameters driving Pipo the Owl's smooth procedural animation.
+use crate::config::Mascot;
+
+/// Pose parameters driving smooth procedural animation for all avatars.
 #[derive(Debug, Clone, Copy)]
-pub struct OwlPose {
+pub struct MascotPose {
     /// `0.0` = eyes wide open, `1.0` = full happy blink squeeze.
     pub blink: f64,
     /// Horizontal gaze/head-turn offset in `-1.0..=1.0`.
     pub gaze_x: f64,
     /// Vertical gaze/head-turn offset in `-1.0..=1.0`.
     pub gaze_y: f64,
-    /// Wing lift/flutter in `0.0..=1.0`.
+    /// Wing / tail / limb lift or flutter in `0.0..=1.0`.
     pub wing_lift: f64,
     /// Body breathing scale factor offset (e.g. `-0.02..=0.03`).
     pub breath: f64,
-    /// Subtle ear tuft perk/sway in `-1.0..=1.0`.
+    /// Subtle ear / tuft perk or sway in `-1.0..=1.0`.
     pub ear_perk: f64,
     /// Whole-body tilt in radians.
     pub tilt: f64,
-    /// Extra glow/sparkle intensity around Pipo (`0.0..=1.0`).
+    /// Extra glow/sparkle intensity around the avatar (`0.0..=1.0`).
     pub sparkle: f64,
     /// Global alpha multiplier (`0.0..=1.0`).
     pub alpha: f64,
-    /// Whether to draw the little wooden perch branch under Pipo's feet.
+    /// Whether to draw the little wooden perch branch under the avatar's feet.
     pub show_branch: bool,
-    /// Whether to show the subtle corner glow/backdrop badge behind Pipo.
+    /// Whether to show the subtle corner glow/backdrop badge behind the avatar.
     pub show_soft_halo: bool,
-    /// Animation phase time in seconds for sparkles/twinkles.
+    /// Animation phase time in seconds for sparkles/twinkles/sways.
     pub time: f64,
 }
 
-impl Default for OwlPose {
+impl Default for MascotPose {
     fn default() -> Self {
         Self {
             blink: 0.0,
@@ -57,6 +59,14 @@ impl Default for OwlPose {
             time: 0.0,
         }
     }
+}
+
+struct EyeStyle {
+    socket_color: Retained<NSColor>,
+    lid_color: Retained<NSColor>,
+    iris_top: Retained<NSColor>,
+    iris_bot: Retained<NSColor>,
+    ink_color: Retained<NSColor>,
 }
 
 fn srgb(r: f64, g: f64, b: f64, a: f64) -> Retained<NSColor> {
@@ -87,41 +97,66 @@ fn draw_oval(cx: f64, cy: f64, rx: f64, ry: f64) -> Retained<NSBezierPath> {
     ))
 }
 
-/// Draw Pipo the Owl centered at `(cx, cy)` with nominal body radius `r` (total height ~`2.5 * r`).
-pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
+fn draw_soft_halo(cx: f64, cy: f64, r: f64, edge_rgb: (f64, f64, f64), a: f64) {
+    let halo_r = r * 1.48;
+    let halo = draw_oval(cx, cy + r * 0.04, halo_r, halo_r * 0.96);
+    let center_col = srgb(0.99, 0.97, 0.93, 0.28 * a);
+    let edge_col = srgb(edge_rgb.0, edge_rgb.1, edge_rgb.2, 0.0);
+    if let Some(grad) = NSGradient::initWithStartingColor_endingColor(
+        NSGradient::alloc(),
+        &center_col,
+        &edge_col,
+    ) {
+        grad.drawInBezierPath_relativeCenterPosition(&halo, NSPoint::new(0.0, 0.0));
+    }
+}
+
+fn draw_sparkles_if_active(pose: &MascotPose, a: f64) {
+    if pose.sparkle > 0.02 {
+        let s = pose.sparkle.clamp(0.0, 1.0);
+        let pulse = 0.8 + 0.2 * (pose.time * 6.0).sin();
+        draw_sparkle(0.92, 0.68, 0.14 * s * pulse, srgb(1.0, 0.92, 0.58, 0.92 * s * a));
+        draw_sparkle(
+            -0.96,
+            0.42,
+            0.10 * s * (1.1 - 0.2 * pulse),
+            srgb(0.75, 0.93, 0.98, 0.88 * s * a),
+        );
+        draw_sparkle(0.72, 0.96, 0.08 * s * pulse, srgb(1.0, 0.82, 0.78, 0.85 * s * a));
+    }
+}
+
+/// Draw the selected avatar centered at `(cx, cy)` with nominal body radius `r`.
+pub fn draw_mascot(mascot: Mascot, cx: f64, cy: f64, r: f64, pose: &MascotPose) {
     if pose.alpha <= 0.005 {
         return;
     }
+    match mascot {
+        Mascot::Owl => draw_owl(cx, cy, r, pose),
+        Mascot::Cat => draw_cat(cx, cy, r, pose),
+        Mascot::Frog => draw_frog(cx, cy, r, pose),
+        Mascot::Bunny => draw_bunny(cx, cy, r, pose),
+    }
+}
 
+/// Draw Pipo the Owl centered at `(cx, cy)` with nominal body radius `r`.
+fn draw_owl(cx: f64, cy: f64, r: f64, pose: &MascotPose) {
     let a = pose.alpha.clamp(0.0, 1.0);
     let gaze_x = pose.gaze_x.clamp(-1.0, 1.0);
     let gaze_y = pose.gaze_y.clamp(-1.0, 1.0);
     let blink = pose.blink.clamp(0.0, 1.0);
 
-    // Optional soft frosted glow halo so Pipo reads effortlessly on both light & dark wallpapers.
     if pose.show_soft_halo {
-        let halo_r = r * 1.48;
-        let halo = draw_oval(cx, cy + r * 0.04, halo_r, halo_r * 0.96);
-        let center_col = srgb(0.99, 0.97, 0.93, 0.28 * a);
-        let edge_col = srgb(0.45, 0.62, 0.72, 0.0);
-        if let Some(grad) = NSGradient::initWithStartingColor_endingColor(
-            NSGradient::alloc(),
-            &center_col,
-            &edge_col,
-        ) {
-            grad.drawInBezierPath_relativeCenterPosition(&halo, NSPoint::new(0.0, 0.0));
-        }
+        draw_soft_halo(cx, cy, r, (0.45, 0.62, 0.72), a);
     }
 
     let body_sx = 1.0 - pose.breath * 0.35;
     let body_sy = 1.0 + pose.breath * 0.85;
 
     with_ctx_transform(cx, cy, pose.tilt, r * body_sx, r * body_sy, || {
-        // Branch perch drawn behind feet.
         if pose.show_branch {
             draw_branch(a);
         } else {
-            // Soft floating shadow underneath Pipo.
             let shadow = draw_oval(0.0, -1.03, 0.64, 0.11);
             srgb(0.10, 0.14, 0.20, 0.18 * a).setFill();
             shadow.fill();
@@ -132,7 +167,7 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
         draw_ear_tuft(-1.0, tuft_sway, a);
         draw_ear_tuft(1.0, -tuft_sway, a);
 
-        // === Wings (behind torso silhouette edge) ===
+        // === Wings ===
         draw_wing(-1.0, pose.wing_lift, a);
         draw_wing(1.0, pose.wing_lift, a);
 
@@ -171,7 +206,6 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
         );
         body.closePath();
 
-        // Cozy sage-slate gradient plumage.
         let top_col = srgb(0.49, 0.65, 0.74, a);
         let bot_col = srgb(0.32, 0.46, 0.56, a);
         if let Some(grad) =
@@ -183,7 +217,7 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
             body.fill();
         }
 
-        // Subtle soft head crown highlight.
+        // Crown highlight.
         let crown = draw_oval(0.0, 0.73, 0.38, 0.14);
         srgb(0.70, 0.83, 0.89, 0.24 * a).setFill();
         crown.fill();
@@ -203,7 +237,7 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
             belly.fill();
         }
 
-        // Delicate scalloped belly feathers (adds tons of handcrafted charm!).
+        // Delicate scalloped belly feathers.
         srgb(0.84, 0.76, 0.66, 0.65 * a).setStroke();
         let scallop_rows: &[(f64, &[f64])] = &[
             (-0.18, &[-0.22, 0.0, 0.22]),
@@ -226,7 +260,6 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
             }
         }
 
-        // Subtle outer body outline for crisp contrast against busy wallpapers.
         srgb(0.20, 0.30, 0.38, 0.55 * a).setStroke();
         body.setLineWidth(0.032);
         body.stroke();
@@ -243,7 +276,7 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
         disc_r.fill();
         bridge.fill();
 
-        // Soft warm eyebrow arch feather tufts above the facial disc.
+        // Eyebrow feather arches.
         srgb(0.41, 0.56, 0.65, 0.65 * a).setStroke();
         for side in [-1.0_f64, 1.0_f64] {
             let brow = NSBezierPath::bezierPath();
@@ -259,14 +292,21 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
             brow.stroke();
         }
 
-        // === Cute rosy blush cheeks ===
+        // === Rosy blush cheeks ===
         let blush_alpha = (0.38 + blink * 0.22) * a;
         srgb(0.96, 0.62, 0.59, blush_alpha).setFill();
         draw_oval(-0.46 + face_shift_x, 0.05 + face_shift_y, 0.125, 0.068).fill();
         draw_oval(0.46 + face_shift_x, 0.05 + face_shift_y, 0.125, 0.068).fill();
 
         // === Big expressive owl eyes ===
-        draw_owl_eye(
+        let eye_style = EyeStyle {
+            socket_color: srgb(0.88, 0.82, 0.74, 0.65 * a),
+            lid_color: srgb(1.0, 0.985, 0.95, a),
+            iris_top: srgb(0.14, 0.17, 0.25, a),
+            iris_bot: srgb(0.24, 0.36, 0.46, a),
+            ink_color: srgb(0.18, 0.23, 0.31, a),
+        };
+        draw_mascot_eye(
             -0.30 + face_shift_x,
             0.29 + face_shift_y,
             0.215,
@@ -275,8 +315,9 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
             blink,
             -1.0,
             a,
+            &eye_style,
         );
-        draw_owl_eye(
+        draw_mascot_eye(
             0.30 + face_shift_x,
             0.29 + face_shift_y,
             0.215,
@@ -285,9 +326,10 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
             blink,
             1.0,
             a,
+            &eye_style,
         );
 
-        // === Cozy honey-amber beak ===
+        // === Honey-amber beak ===
         let bx = face_shift_x * 1.15;
         let by = 0.14 + face_shift_y;
         let beak = NSBezierPath::bezierPath();
@@ -326,27 +368,697 @@ pub fn draw_owl(cx: f64, cy: f64, r: f64, pose: &OwlPose) {
             beak_top.setFill();
             beak.fill();
         }
-        // Tiny shine on beak.
         srgb(1.0, 0.94, 0.78, 0.65 * a).setFill();
         draw_oval(bx - 0.022, by + 0.032, 0.032, 0.018).fill();
 
-        // === Cute tucked honey-gold feet ===
+        // === Tucked honey-gold feet ===
         draw_foot(-0.27, -0.92, a);
         draw_foot(0.27, -0.92, a);
 
-        // === Sparkle twinkles (during happy blink / gentle cue) ===
-        if pose.sparkle > 0.02 {
-            let s = pose.sparkle.clamp(0.0, 1.0);
-            let pulse = 0.8 + 0.2 * (pose.time * 6.0).sin();
-            draw_sparkle(0.92, 0.68, 0.14 * s * pulse, srgb(1.0, 0.92, 0.58, 0.92 * s * a));
-            draw_sparkle(
-                -0.96,
-                0.42,
-                0.10 * s * (1.1 - 0.2 * pulse),
-                srgb(0.75, 0.93, 0.98, 0.88 * s * a),
-            );
-            draw_sparkle(0.72, 0.96, 0.08 * s * pulse, srgb(1.0, 0.82, 0.78, 0.85 * s * a));
+        draw_sparkles_if_active(pose, a);
+    });
+}
+
+/// Draw Momo the Cat — cozy ginger tabby with pink inner ears, whiskers, and swaying tail.
+fn draw_cat(cx: f64, cy: f64, r: f64, pose: &MascotPose) {
+    let a = pose.alpha.clamp(0.0, 1.0);
+    let gaze_x = pose.gaze_x.clamp(-1.0, 1.0);
+    let gaze_y = pose.gaze_y.clamp(-1.0, 1.0);
+    let blink = pose.blink.clamp(0.0, 1.0);
+
+    if pose.show_soft_halo {
+        draw_soft_halo(cx, cy, r, (0.86, 0.59, 0.38), a);
+    }
+
+    let body_sx = 1.0 - pose.breath * 0.32;
+    let body_sy = 1.0 + pose.breath * 0.80;
+
+    with_ctx_transform(cx, cy, pose.tilt, r * body_sx, r * body_sy, || {
+        if pose.show_branch {
+            draw_branch(a);
+        } else {
+            let shadow = draw_oval(0.0, -1.03, 0.68, 0.11);
+            srgb(0.18, 0.12, 0.08, 0.18 * a).setFill();
+            shadow.fill();
         }
+
+        // === Curled swaying tail behind torso ===
+        let tail_sway = (pose.time * 2.1).sin() * 0.10 + pose.wing_lift * 0.24;
+        with_ctx_transform(-0.56, -0.60, tail_sway, 1.0, 1.0, || {
+            let tail = NSBezierPath::bezierPath();
+            tail.moveToPoint(NSPoint::new(0.0, 0.0));
+            tail.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(-0.54, 0.42),
+                NSPoint::new(-0.46, -0.10),
+                NSPoint::new(-0.62, 0.18),
+            );
+            tail.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(-0.42, 0.72),
+                NSPoint::new(-0.48, 0.62),
+                NSPoint::new(-0.48, 0.74),
+            );
+            tail.setLineWidth(0.24);
+            tail.setLineCapStyle(NSLineCapStyle::Round);
+            srgb(0.45, 0.26, 0.14, 0.52 * a).setStroke();
+            tail.stroke();
+
+            tail.setLineWidth(0.185);
+            srgb(0.89, 0.57, 0.33, a).setStroke();
+            tail.stroke();
+
+            // Soft cream tail tip.
+            srgb(1.0, 0.96, 0.90, a).setFill();
+            draw_oval(-0.43, 0.70, 0.105, 0.105).fill();
+        });
+
+        // === Pointed triangular cat ears ===
+        let ear_sway = pose.ear_perk * 0.09 + pose.breath * 0.4;
+        for side in [-1.0_f64, 1.0_f64] {
+            let angle = side * (-0.06 + ear_sway);
+            with_ctx_transform(side * 0.46, 0.58, angle, 1.0, 1.0, || {
+                let outer = NSBezierPath::bezierPath();
+                outer.moveToPoint(NSPoint::new(-side * 0.26, -0.02));
+                outer.curveToPoint_controlPoint1_controlPoint2(
+                    NSPoint::new(side * 0.24, 0.52),
+                    NSPoint::new(-side * 0.14, 0.34),
+                    NSPoint::new(side * 0.12, 0.56),
+                );
+                outer.curveToPoint_controlPoint1_controlPoint2(
+                    NSPoint::new(side * 0.36, -0.10),
+                    NSPoint::new(side * 0.36, 0.42),
+                    NSPoint::new(side * 0.40, 0.14),
+                );
+                outer.closePath();
+
+                let ear_top = srgb(0.92, 0.61, 0.36, a);
+                let ear_bot = srgb(0.80, 0.48, 0.26, a);
+                if let Some(grad) = NSGradient::initWithStartingColor_endingColor(
+                    NSGradient::alloc(),
+                    &ear_top,
+                    &ear_bot,
+                ) {
+                    grad.drawInBezierPath_angle(&outer, -90.0);
+                } else {
+                    ear_top.setFill();
+                    outer.fill();
+                }
+
+                // Soft blush pink inner ear.
+                let inner = NSBezierPath::bezierPath();
+                inner.moveToPoint(NSPoint::new(-side * 0.10, 0.04));
+                inner.curveToPoint_controlPoint1_controlPoint2(
+                    NSPoint::new(side * 0.16, 0.36),
+                    NSPoint::new(-side * 0.02, 0.24),
+                    NSPoint::new(side * 0.09, 0.38),
+                );
+                inner.curveToPoint_controlPoint1_controlPoint2(
+                    NSPoint::new(side * 0.22, 0.01),
+                    NSPoint::new(side * 0.24, 0.26),
+                    NSPoint::new(side * 0.26, 0.10),
+                );
+                inner.closePath();
+                srgb(0.97, 0.72, 0.71, 0.92 * a).setFill();
+                inner.fill();
+
+                srgb(0.45, 0.26, 0.14, 0.50 * a).setStroke();
+                outer.setLineWidth(0.030);
+                outer.stroke();
+            });
+        }
+
+        // === Plump cozy cat body ===
+        let body = NSBezierPath::bezierPath();
+        body.moveToPoint(NSPoint::new(0.0, 0.86));
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.85, 0.26),
+            NSPoint::new(0.56, 0.86),
+            NSPoint::new(0.88, 0.62),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.76, -0.68),
+            NSPoint::new(0.90, -0.18),
+            NSPoint::new(0.90, -0.52),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.0, -0.94),
+            NSPoint::new(0.56, -0.92),
+            NSPoint::new(0.30, -0.94),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(-0.76, -0.68),
+            NSPoint::new(-0.30, -0.94),
+            NSPoint::new(-0.56, -0.92),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(-0.85, 0.26),
+            NSPoint::new(-0.90, -0.52),
+            NSPoint::new(-0.90, -0.18),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.0, 0.86),
+            NSPoint::new(-0.88, 0.62),
+            NSPoint::new(-0.56, 0.86),
+        );
+        body.closePath();
+
+        let top_col = srgb(0.95, 0.69, 0.44, a);
+        let bot_col = srgb(0.84, 0.52, 0.29, a);
+        if let Some(grad) =
+            NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &top_col, &bot_col)
+        {
+            grad.drawInBezierPath_angle(&body, -90.0);
+        } else {
+            top_col.setFill();
+            body.fill();
+        }
+
+        // Cream chest & belly patch.
+        let belly = draw_oval(gaze_x * 0.04, -0.44, 0.54, 0.45);
+        srgb(1.0, 0.96, 0.90, a).setFill();
+        belly.fill();
+
+        let face_shift_x = gaze_x * 0.10;
+        let face_shift_y = gaze_y * 0.04;
+
+        // Soft cream muzzle cushion.
+        srgb(1.0, 0.97, 0.92, 0.95 * a).setFill();
+        draw_oval(face_shift_x, 0.08 + face_shift_y, 0.34, 0.21).fill();
+
+        // Cute warm tabby forehead stripes.
+        srgb(0.70, 0.38, 0.19, 0.65 * a).setStroke();
+        for &(sx, h) in &[(-0.14, 0.17), (0.0, 0.22), (0.14, 0.17)] {
+            let st = NSBezierPath::bezierPath();
+            let x = sx + face_shift_x * 0.65;
+            st.moveToPoint(NSPoint::new(x, 0.80 + face_shift_y * 0.3));
+            st.lineToPoint(NSPoint::new(x, 0.80 - h + face_shift_y * 0.3));
+            st.setLineWidth(0.068);
+            st.setLineCapStyle(NSLineCapStyle::Round);
+            st.stroke();
+        }
+
+        // Subtle side tabby cheek stripes.
+        for side in [-1.0_f64, 1.0_f64] {
+            for dy in [0.18, 0.05] {
+                let st = NSBezierPath::bezierPath();
+                st.moveToPoint(NSPoint::new(side * 0.78, dy + 0.03));
+                st.lineToPoint(NSPoint::new(side * 0.60, dy));
+                st.setLineWidth(0.052);
+                st.setLineCapStyle(NSLineCapStyle::Round);
+                st.stroke();
+            }
+        }
+
+        // Crisp soft outer outline.
+        srgb(0.45, 0.26, 0.14, 0.52 * a).setStroke();
+        body.setLineWidth(0.032);
+        body.stroke();
+
+        // === Rosy blush cheeks ===
+        let blush_alpha = (0.40 + blink * 0.22) * a;
+        srgb(0.97, 0.56, 0.56, blush_alpha).setFill();
+        draw_oval(-0.46 + face_shift_x, 0.06 + face_shift_y, 0.12, 0.065).fill();
+        draw_oval(0.46 + face_shift_x, 0.06 + face_shift_y, 0.12, 0.065).fill();
+
+        // === Big expressive amber-espresso cat eyes ===
+        let eye_style = EyeStyle {
+            socket_color: srgb(0.98, 0.86, 0.72, 0.45 * a),
+            lid_color: srgb(0.94, 0.68, 0.44, a),
+            iris_top: srgb(0.18, 0.13, 0.10, a),
+            iris_bot: srgb(0.42, 0.28, 0.14, a),
+            ink_color: srgb(0.24, 0.15, 0.10, a),
+        };
+        draw_mascot_eye(
+            -0.31 + face_shift_x,
+            0.27 + face_shift_y,
+            0.20,
+            gaze_x,
+            gaze_y,
+            blink,
+            -1.0,
+            a,
+            &eye_style,
+        );
+        draw_mascot_eye(
+            0.31 + face_shift_x,
+            0.27 + face_shift_y,
+            0.20,
+            gaze_x,
+            gaze_y,
+            blink,
+            1.0,
+            a,
+            &eye_style,
+        );
+
+        // === Cute pink button nose + smiling 'w' mouth ===
+        let nx = face_shift_x * 1.1;
+        let ny = 0.14 + face_shift_y;
+        let nose = NSBezierPath::bezierPath();
+        nose.moveToPoint(NSPoint::new(nx - 0.065, ny + 0.03));
+        nose.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(nx + 0.065, ny + 0.03),
+            NSPoint::new(nx - 0.025, ny + 0.055),
+            NSPoint::new(nx + 0.025, ny + 0.055),
+        );
+        nose.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(nx, ny - 0.042),
+            NSPoint::new(nx + 0.065, ny - 0.01),
+            NSPoint::new(nx + 0.02, ny - 0.042),
+        );
+        nose.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(nx - 0.065, ny + 0.03),
+            NSPoint::new(nx - 0.02, ny - 0.042),
+            NSPoint::new(nx - 0.065, ny - 0.01),
+        );
+        nose.closePath();
+        srgb(0.95, 0.56, 0.58, a).setFill();
+        nose.fill();
+
+        srgb(0.32, 0.20, 0.13, 0.88 * a).setStroke();
+        for side in [-1.0_f64, 1.0_f64] {
+            let mouth = NSBezierPath::bezierPath();
+            mouth.moveToPoint(NSPoint::new(nx, ny - 0.036));
+            mouth.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(nx + side * 0.13, ny - 0.062),
+                NSPoint::new(nx + side * 0.02, ny - 0.115),
+                NSPoint::new(nx + side * 0.105, ny - 0.105),
+            );
+            mouth.setLineWidth(0.032);
+            mouth.setLineCapStyle(NSLineCapStyle::Round);
+            mouth.stroke();
+        }
+
+        // === Delicate whiskers ===
+        srgb(0.45, 0.28, 0.18, 0.55 * a).setStroke();
+        for side in [-1.0_f64, 1.0_f64] {
+            for &(dy, tip_dy) in &[(0.03, 0.06), (-0.02, -0.02), (-0.07, -0.10)] {
+                let wh = NSBezierPath::bezierPath();
+                wh.moveToPoint(NSPoint::new(face_shift_x + side * 0.50, 0.07 + face_shift_y + dy));
+                wh.lineToPoint(NSPoint::new(
+                    face_shift_x + side * 0.86,
+                    0.07 + face_shift_y + tip_dy,
+                ));
+                wh.setLineWidth(0.024);
+                wh.setLineCapStyle(NSLineCapStyle::Round);
+                wh.stroke();
+            }
+        }
+
+        // === Cute tucked cream paws ===
+        for side in [-1.0_f64, 1.0_f64] {
+            let px = side * 0.30;
+            let py = -0.89 + pose.wing_lift * 0.04;
+            let paw = draw_oval(px, py, 0.18, 0.115);
+            srgb(1.0, 0.96, 0.90, a).setFill();
+            paw.fill();
+            srgb(0.45, 0.26, 0.14, 0.45 * a).setStroke();
+            paw.setLineWidth(0.026);
+            paw.stroke();
+            for tx in [-0.055, 0.055] {
+                let toe = NSBezierPath::bezierPath();
+                toe.moveToPoint(NSPoint::new(px + tx, py - 0.095));
+                toe.lineToPoint(NSPoint::new(px + tx, py - 0.025));
+                toe.setLineWidth(0.020);
+                toe.setLineCapStyle(NSLineCapStyle::Round);
+                toe.stroke();
+            }
+        }
+
+        draw_sparkles_if_active(pose, a);
+    });
+}
+
+/// Draw Boba the Frog — plump matcha-sage frog with raised expressive eyes and lilypad perch.
+fn draw_frog(cx: f64, cy: f64, r: f64, pose: &MascotPose) {
+    let a = pose.alpha.clamp(0.0, 1.0);
+    let gaze_x = pose.gaze_x.clamp(-1.0, 1.0);
+    let gaze_y = pose.gaze_y.clamp(-1.0, 1.0);
+    let blink = pose.blink.clamp(0.0, 1.0);
+
+    if pose.show_soft_halo {
+        draw_soft_halo(cx, cy, r, (0.42, 0.72, 0.44), a);
+    }
+
+    let body_sx = 1.0 + pose.breath * 0.45;
+    let body_sy = 1.0 - pose.breath * 0.35 + pose.breath * 0.95;
+
+    with_ctx_transform(cx, cy, pose.tilt, r * body_sx, r * body_sy, || {
+        if pose.show_branch {
+            draw_branch(a);
+            // Cute lilypad cushion resting right under Boba on the branch.
+            let pad = draw_oval(0.0, -0.92, 0.88, 0.16);
+            srgb(0.32, 0.62, 0.36, a).setFill();
+            pad.fill();
+            srgb(0.18, 0.38, 0.22, 0.50 * a).setStroke();
+            pad.setLineWidth(0.026);
+            pad.stroke();
+        } else {
+            let shadow = draw_oval(0.0, -0.98, 0.74, 0.11);
+            srgb(0.09, 0.19, 0.11, 0.18 * a).setFill();
+            shadow.fill();
+        }
+
+        let face_shift_x = gaze_x * 0.08;
+        let face_shift_y = gaze_y * 0.03;
+
+        // === Raised eye domes (drawn behind the body outline first for seamless silhouette) ===
+        let dome_top = srgb(0.58, 0.81, 0.52, a);
+        let dome_bot = srgb(0.45, 0.70, 0.41, a);
+        for side in [-1.0_f64, 1.0_f64] {
+            let dx = side * 0.42 + face_shift_x * 0.5;
+            let dy = 0.50 + pose.ear_perk * 0.035;
+            let dome = draw_oval(dx, dy, 0.325, 0.325);
+            if let Some(grad) = NSGradient::initWithStartingColor_endingColor(
+                NSGradient::alloc(),
+                &dome_top,
+                &dome_bot,
+            ) {
+                grad.drawInBezierPath_angle(&dome, -90.0);
+            } else {
+                dome_top.setFill();
+                dome.fill();
+            }
+            srgb(0.19, 0.36, 0.21, 0.52 * a).setStroke();
+            dome.setLineWidth(0.032);
+            dome.stroke();
+        }
+
+        // === Plump squat frog body ===
+        let body = draw_oval(0.0, -0.14, 0.88, 0.72);
+        let top_col = srgb(0.56, 0.79, 0.50, a);
+        let bot_col = srgb(0.37, 0.62, 0.37, a);
+        if let Some(grad) =
+            NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &top_col, &bot_col)
+        {
+            grad.drawInBezierPath_angle(&body, -90.0);
+        } else {
+            top_col.setFill();
+            body.fill();
+        }
+
+        // Soft outline on main body (drawn before eye dome inner fill to blend nicely).
+        srgb(0.19, 0.36, 0.21, 0.52 * a).setStroke();
+        body.setLineWidth(0.032);
+        body.stroke();
+
+        // Blend inner base of eye domes seamlessly over the top stroke.
+        for side in [-1.0_f64, 1.0_f64] {
+            let dx = side * 0.42 + face_shift_x * 0.5;
+            let dy = 0.44 + pose.ear_perk * 0.035;
+            dome_top.setFill();
+            draw_oval(dx, dy, 0.29, 0.24).fill();
+        }
+
+        // Soft highlight sheen on forehead.
+        srgb(0.82, 0.94, 0.76, 0.28 * a).setFill();
+        draw_oval(0.0, 0.36, 0.28, 0.10).fill();
+
+        // === Warm cream belly patch ===
+        let belly = draw_oval(gaze_x * 0.04, -0.44, 0.60, 0.38);
+        let belly_top = srgb(0.99, 0.98, 0.89, a);
+        let belly_bot = srgb(0.94, 0.91, 0.76, a);
+        if let Some(grad) = NSGradient::initWithStartingColor_endingColor(
+            NSGradient::alloc(),
+            &belly_top,
+            &belly_bot,
+        ) {
+            grad.drawInBezierPath_angle(&belly, -90.0);
+        } else {
+            belly_top.setFill();
+            belly.fill();
+        }
+
+        // === Big glossy raised frog eyes ===
+        let eye_style = EyeStyle {
+            socket_color: srgb(0.76, 0.90, 0.70, 0.28 * a),
+            lid_color: srgb(0.56, 0.79, 0.50, a),
+            iris_top: srgb(0.12, 0.18, 0.14, a),
+            iris_bot: srgb(0.22, 0.38, 0.24, a),
+            ink_color: srgb(0.14, 0.26, 0.16, a),
+        };
+        for side in [-1.0_f64, 1.0_f64] {
+            let ex = side * 0.42 + face_shift_x * 0.5;
+            let ey = 0.50 + pose.ear_perk * 0.035 + face_shift_y;
+            draw_mascot_eye(ex, ey, 0.22, gaze_x, gaze_y, blink, side, a, &eye_style);
+        }
+
+        // === Cute coral-peach blush cheeks ===
+        let blush_alpha = (0.44 + blink * 0.22) * a;
+        srgb(0.98, 0.59, 0.56, blush_alpha).setFill();
+        draw_oval(-0.52 + face_shift_x, 0.04 + face_shift_y, 0.14, 0.078).fill();
+        draw_oval(0.52 + face_shift_x, 0.04 + face_shift_y, 0.14, 0.078).fill();
+
+        // === Tiny nostril dots ===
+        srgb(0.20, 0.36, 0.22, 0.72 * a).setFill();
+        draw_oval(-0.08 + face_shift_x, 0.18 + face_shift_y, 0.028, 0.022).fill();
+        draw_oval(0.08 + face_shift_x, 0.18 + face_shift_y, 0.028, 0.022).fill();
+
+        // === Wide happy frog smile ===
+        let smile = NSBezierPath::bezierPath();
+        let sx = face_shift_x * 0.9;
+        let sy = 0.05 + face_shift_y;
+        smile.moveToPoint(NSPoint::new(sx - 0.32, sy + 0.03));
+        smile.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(sx + 0.32, sy + 0.03),
+            NSPoint::new(sx - 0.14, sy - 0.12 - blink * 0.05),
+            NSPoint::new(sx + 0.14, sy - 0.12 - blink * 0.05),
+        );
+        smile.setLineWidth(0.038);
+        smile.setLineCapStyle(NSLineCapStyle::Round);
+        srgb(0.16, 0.30, 0.18, 0.90 * a).setStroke();
+        smile.stroke();
+
+        // === Cute webbed frog feet ===
+        for side in [-1.0_f64, 1.0_f64] {
+            let fx = side * 0.44;
+            let fy = -0.84 + pose.wing_lift * 0.05;
+            srgb(0.45, 0.70, 0.40, a).setFill();
+            srgb(0.19, 0.36, 0.21, 0.48 * a).setStroke();
+            for &(ox, oy, rx, ry) in &[
+                (-side * 0.08, -0.02, 0.085, 0.068),
+                (side * 0.02, -0.03, 0.085, 0.072),
+                (side * 0.12, -0.01, 0.080, 0.064),
+            ] {
+                let toe = draw_oval(fx + ox, fy + oy, rx, ry);
+                toe.fill();
+                toe.setLineWidth(0.022);
+                toe.stroke();
+            }
+        }
+
+        draw_sparkles_if_active(pose, a);
+    });
+}
+
+/// Draw Mochi the Bunny — soft cream-oat bunny with tall blush-lined ears and cotton tail.
+fn draw_bunny(cx: f64, cy: f64, r: f64, pose: &MascotPose) {
+    let a = pose.alpha.clamp(0.0, 1.0);
+    let gaze_x = pose.gaze_x.clamp(-1.0, 1.0);
+    let gaze_y = pose.gaze_y.clamp(-1.0, 1.0);
+    let blink = pose.blink.clamp(0.0, 1.0);
+
+    if pose.show_soft_halo {
+        draw_soft_halo(cx, cy, r, (0.88, 0.72, 0.76), a);
+    }
+
+    let body_sx = 1.0 - pose.breath * 0.30;
+    let body_sy = 1.0 + pose.breath * 0.85;
+
+    with_ctx_transform(cx, cy, pose.tilt, r * body_sx, r * body_sy, || {
+        if pose.show_branch {
+            draw_branch(a);
+        } else {
+            let shadow = draw_oval(0.0, -1.03, 0.66, 0.11);
+            srgb(0.20, 0.15, 0.16, 0.17 * a).setFill();
+            shadow.fill();
+        }
+
+        // === Fluffy cotton puff tail peeking at the side ===
+        let tail_bob = pose.wing_lift * 0.08 + (pose.time * 2.4).sin() * 0.02;
+        let tail = draw_oval(-0.80, -0.58 + tail_bob, 0.22, 0.20);
+        srgb(1.0, 0.99, 0.98, a).setFill();
+        tail.fill();
+        srgb(0.50, 0.42, 0.39, 0.40 * a).setStroke();
+        tail.setLineWidth(0.026);
+        tail.stroke();
+
+        // === Tall soft blush-lined bunny ears ===
+        let ear_sway = pose.ear_perk * 0.11 + (pose.time * 1.4).sin() * 0.03;
+        for &(side, base_angle, extra_sway) in &[(-1.0_f64, 0.14, 0.45), (1.0_f64, -0.20, 1.0)] {
+            with_ctx_transform(
+                side * 0.30,
+                0.62,
+                base_angle + side * ear_sway * extra_sway,
+                1.0,
+                1.0,
+                || {
+                    let outer = draw_oval(0.0, 0.44, 0.22, 0.50);
+                    let ear_top = srgb(1.0, 0.98, 0.95, a);
+                    let ear_bot = srgb(0.91, 0.86, 0.82, a);
+                    if let Some(grad) = NSGradient::initWithStartingColor_endingColor(
+                        NSGradient::alloc(),
+                        &ear_top,
+                        &ear_bot,
+                    ) {
+                        grad.drawInBezierPath_angle(&outer, -90.0);
+                    } else {
+                        ear_top.setFill();
+                        outer.fill();
+                    }
+
+                    // Dusty-rose pink inner ear oval.
+                    let inner = draw_oval(0.0, 0.42, 0.115, 0.36);
+                    srgb(0.96, 0.75, 0.77, 0.92 * a).setFill();
+                    inner.fill();
+
+                    srgb(0.48, 0.40, 0.37, 0.48 * a).setStroke();
+                    outer.setLineWidth(0.030);
+                    outer.stroke();
+                },
+            );
+        }
+
+        // === Squishy mochi bunny body ===
+        let body = NSBezierPath::bezierPath();
+        body.moveToPoint(NSPoint::new(0.0, 0.84));
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.86, 0.20),
+            NSPoint::new(0.56, 0.84),
+            NSPoint::new(0.86, 0.60),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.76, -0.68),
+            NSPoint::new(0.95, -0.22),
+            NSPoint::new(0.90, -0.52),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.0, -0.94),
+            NSPoint::new(0.56, -0.92),
+            NSPoint::new(0.28, -0.94),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(-0.76, -0.68),
+            NSPoint::new(-0.28, -0.94),
+            NSPoint::new(-0.56, -0.92),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(-0.86, 0.20),
+            NSPoint::new(-0.90, -0.52),
+            NSPoint::new(-0.95, -0.22),
+        );
+        body.curveToPoint_controlPoint1_controlPoint2(
+            NSPoint::new(0.0, 0.84),
+            NSPoint::new(-0.86, 0.60),
+            NSPoint::new(-0.56, 0.84),
+        );
+        body.closePath();
+
+        let top_col = srgb(1.0, 0.98, 0.95, a);
+        let bot_col = srgb(0.91, 0.85, 0.80, a);
+        if let Some(grad) =
+            NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &top_col, &bot_col)
+        {
+            grad.drawInBezierPath_angle(&body, -90.0);
+        } else {
+            top_col.setFill();
+            body.fill();
+        }
+
+        // Soft warm belly patch.
+        let belly = draw_oval(gaze_x * 0.04, -0.42, 0.54, 0.44);
+        srgb(1.0, 0.995, 0.985, 0.90 * a).setFill();
+        belly.fill();
+
+        // Subtle crown fur tuft.
+        srgb(1.0, 0.99, 0.97, a).setFill();
+        draw_oval(-0.04, 0.82, 0.14, 0.08).fill();
+        draw_oval(0.06, 0.80, 0.11, 0.07).fill();
+
+        srgb(0.48, 0.40, 0.37, 0.48 * a).setStroke();
+        body.setLineWidth(0.032);
+        body.stroke();
+
+        let face_shift_x = gaze_x * 0.10;
+        let face_shift_y = gaze_y * 0.04;
+
+        // === Petal-pink blush cheeks ===
+        let blush_alpha = (0.44 + blink * 0.22) * a;
+        srgb(0.97, 0.62, 0.68, blush_alpha).setFill();
+        draw_oval(-0.46 + face_shift_x, 0.05 + face_shift_y, 0.135, 0.072).fill();
+        draw_oval(0.46 + face_shift_x, 0.05 + face_shift_y, 0.135, 0.072).fill();
+
+        // === Big glossy cocoa-espresso bunny eyes ===
+        let eye_style = EyeStyle {
+            socket_color: srgb(0.92, 0.86, 0.83, 0.45 * a),
+            lid_color: srgb(0.98, 0.95, 0.92, a),
+            iris_top: srgb(0.20, 0.14, 0.12, a),
+            iris_bot: srgb(0.38, 0.26, 0.22, a),
+            ink_color: srgb(0.26, 0.19, 0.17, a),
+        };
+        draw_mascot_eye(
+            -0.31 + face_shift_x,
+            0.25 + face_shift_y,
+            0.195,
+            gaze_x,
+            gaze_y,
+            blink,
+            -1.0,
+            a,
+            &eye_style,
+        );
+        draw_mascot_eye(
+            0.31 + face_shift_x,
+            0.25 + face_shift_y,
+            0.195,
+            gaze_x,
+            gaze_y,
+            blink,
+            1.0,
+            a,
+            &eye_style,
+        );
+
+        // === Tiny pink rounded nose & soft 'w' bunny mouth ===
+        let nx = face_shift_x * 1.1;
+        let ny = 0.11 + face_shift_y;
+        srgb(0.95, 0.58, 0.64, a).setFill();
+        draw_oval(nx, ny, 0.058, 0.040).fill();
+
+        srgb(0.38, 0.28, 0.25, 0.86 * a).setStroke();
+        for side in [-1.0_f64, 1.0_f64] {
+            let mouth = NSBezierPath::bezierPath();
+            mouth.moveToPoint(NSPoint::new(nx, ny - 0.032));
+            mouth.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(nx + side * 0.115, ny - 0.058),
+                NSPoint::new(nx + side * 0.015, ny - 0.105),
+                NSPoint::new(nx + side * 0.092, ny - 0.095),
+            );
+            mouth.setLineWidth(0.030);
+            mouth.setLineCapStyle(NSLineCapStyle::Round);
+            mouth.stroke();
+        }
+
+        // === Cute tucked paws ===
+        for side in [-1.0_f64, 1.0_f64] {
+            let px = side * 0.29;
+            let py = -0.89 + pose.wing_lift * 0.04;
+            let paw = draw_oval(px, py, 0.185, 0.115);
+            srgb(1.0, 0.99, 0.97, a).setFill();
+            paw.fill();
+            srgb(0.48, 0.40, 0.37, 0.45 * a).setStroke();
+            paw.setLineWidth(0.026);
+            paw.stroke();
+            for tx in [-0.055, 0.055] {
+                let toe = NSBezierPath::bezierPath();
+                toe.moveToPoint(NSPoint::new(px + tx, py - 0.092));
+                toe.lineToPoint(NSPoint::new(px + tx, py - 0.028));
+                toe.setLineWidth(0.020);
+                toe.setLineCapStyle(NSLineCapStyle::Round);
+                toe.stroke();
+            }
+        }
+
+        draw_sparkles_if_active(pose, a);
     });
 }
 
@@ -468,7 +1180,7 @@ fn draw_branch(a: f64) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_owl_eye(
+fn draw_mascot_eye(
     ex: f64,
     ey: f64,
     er: f64,
@@ -477,15 +1189,14 @@ fn draw_owl_eye(
     blink: f64,
     side: f64,
     a: f64,
+    style: &EyeStyle,
 ) {
-    // Subtle outer eye socket ring.
-    srgb(0.88, 0.82, 0.74, 0.65 * a).setFill();
+    style.socket_color.setFill();
     draw_oval(ex, ey, er * 1.09, er * 1.09).fill();
 
-    // When mostly closed (> 0.80), draw a super adorable curved smiling blink arc!
+    // When mostly closed (>= 0.80), draw a cute curved smiling blink arc.
     if blink >= 0.80 {
-        // Fill closed eyelid softly with face cream.
-        srgb(1.0, 0.985, 0.95, a).setFill();
+        style.lid_color.setFill();
         draw_oval(ex, ey, er * 1.02, er * 1.02).fill();
 
         let squeeze = (blink - 0.80) / 0.20;
@@ -499,7 +1210,7 @@ fn draw_owl_eye(
         );
         closed.setLineWidth(0.052);
         closed.setLineCapStyle(NSLineCapStyle::Round);
-        srgb(0.18, 0.23, 0.31, a).setStroke();
+        style.ink_color.setStroke();
         closed.stroke();
 
         // Two tiny cute outer eyelashes.
@@ -516,7 +1227,6 @@ fn draw_owl_eye(
         return;
     }
 
-    // Open or partially closing eye clipped inside the circle.
     let ctx = NSGraphicsContext::currentContext();
     if let Some(ref c) = ctx {
         c.saveGraphicsState();
@@ -524,7 +1234,7 @@ fn draw_owl_eye(
     let eye_clip = draw_oval(ex, ey, er, er);
     eye_clip.addClip();
 
-    // Crisp warm sclera behind iris.
+    // Warm sclera behind iris.
     srgb(0.99, 0.99, 1.0, a).setFill();
     eye_clip.fill();
 
@@ -532,36 +1242,44 @@ fn draw_owl_eye(
     let iris_y = ey + gaze_y * er * 0.28;
     let iris_r = er * 0.86;
 
-    // Deep glossy espresso-navy eye gradient.
     let iris = draw_oval(iris_x, iris_y, iris_r, iris_r);
-    let iris_top = srgb(0.14, 0.17, 0.25, a);
-    let iris_bot = srgb(0.24, 0.36, 0.46, a);
     if let Some(grad) = NSGradient::initWithStartingColor_endingColor(
         NSGradient::alloc(),
-        &iris_top,
-        &iris_bot,
+        &style.iris_top,
+        &style.iris_bot,
     ) {
         grad.drawInBezierPath_angle(&iris, -90.0);
     } else {
-        iris_top.setFill();
+        style.iris_top.setFill();
         iris.fill();
     }
 
-    // Darker pupil center.
-    srgb(0.08, 0.10, 0.15, a).setFill();
+    // Pupil center.
+    srgb(0.08, 0.10, 0.14, a).setFill();
     draw_oval(iris_x, iris_y, iris_r * 0.56, iris_r * 0.56).fill();
 
-    // Glossy specular highlights (make Pipo come alive!).
+    // Glossy specular highlights.
     srgb(1.0, 1.0, 1.0, 0.96 * a).setFill();
-    draw_oval(iris_x - iris_r * 0.28, iris_y + iris_r * 0.30, iris_r * 0.26, iris_r * 0.22).fill();
+    draw_oval(
+        iris_x - iris_r * 0.28,
+        iris_y + iris_r * 0.30,
+        iris_r * 0.26,
+        iris_r * 0.22,
+    )
+    .fill();
     srgb(1.0, 1.0, 1.0, 0.82 * a).setFill();
-    draw_oval(iris_x + iris_r * 0.28, iris_y - iris_r * 0.26, iris_r * 0.11, iris_r * 0.11).fill();
+    draw_oval(
+        iris_x + iris_r * 0.28,
+        iris_y - iris_r * 0.26,
+        iris_r * 0.11,
+        iris_r * 0.11,
+    )
+    .fill();
 
     // Animated upper & lower eyelids closing during blink.
     if blink > 0.01 {
         let cover = blink / 0.80;
-        let lid_col = srgb(1.0, 0.985, 0.95, a);
-        lid_col.setFill();
+        style.lid_color.setFill();
 
         let top_y = ey + er - (er * 1.45 * cover);
         let top_lid = NSBezierPath::bezierPathWithRect(NSRect::new(
@@ -577,8 +1295,7 @@ fn draw_owl_eye(
         ));
         bot_lid.fill();
 
-        // Crisp eyelid edge line.
-        srgb(0.18, 0.23, 0.31, a).setStroke();
+        style.ink_color.setStroke();
         let line = NSBezierPath::bezierPath();
         line.moveToPoint(NSPoint::new(ex - er, top_y));
         line.lineToPoint(NSPoint::new(ex + er, top_y));
@@ -620,7 +1337,7 @@ fn draw_sparkle(cx: f64, cy: f64, size: f64, color: Retained<NSColor>) {
     p.fill();
 }
 
-/// Draw the tiny "BLINK" pill label below Pipo on the peek-in overlay.
+/// Draw the tiny "Blink" pill label below the avatar on the peek-in overlay.
 pub fn draw_blink_badge(cx: f64, cy: f64, alpha: f64) {
     if alpha <= 0.02 {
         return;
@@ -650,7 +1367,13 @@ pub fn draw_blink_badge(cx: f64, cy: f64, alpha: f64) {
 }
 
 /// Draw the serene rounded-rectangle horizon landscape used inside the Look-Away break card.
-pub fn draw_horizon_scene(rect: NSRect, time: f64, owl_blink: f64, look_progress: f64) {
+pub fn draw_horizon_scene(
+    rect: NSRect,
+    mascot: Mascot,
+    time: f64,
+    mascot_blink: f64,
+    look_progress: f64,
+) {
     let ctx = NSGraphicsContext::currentContext();
     if let Some(ref c) = ctx {
         c.saveGraphicsState();
@@ -694,7 +1417,7 @@ pub fn draw_horizon_scene(rect: NSRect, time: f64, owl_blink: f64, look_progress
         );
     }
 
-    // Warm distant sun halo on the right horizon (invites your eyes far away!).
+    // Warm distant sun halo on the right horizon.
     let sun_cx = x0 + w * 0.76;
     let sun_cy = y0 + h * 0.48 + (time * 0.35).sin() * 3.0;
     let sun_glow = draw_oval(sun_cx, sun_cy, 92.0, 92.0);
@@ -714,7 +1437,7 @@ pub fn draw_horizon_scene(rect: NSRect, time: f64, owl_blink: f64, look_progress
     draw_cloud(x0 + drift1, y0 + h * 0.68, 1.0, 0.45);
     draw_cloud(x0 + drift2, y0 + h * 0.58, 0.76, 0.35);
 
-    // Distant misty mountains (Layer 1).
+    // Layered hills.
     draw_hill(
         x0,
         y0,
@@ -724,7 +1447,6 @@ pub fn draw_horizon_scene(rect: NSRect, time: f64, owl_blink: f64, look_progress
         srgb(0.42, 0.54, 0.63, 0.82),
         0.4,
     );
-    // Mid calm sage hills (Layer 2).
     draw_hill(
         x0,
         y0,
@@ -734,7 +1456,6 @@ pub fn draw_horizon_scene(rect: NSRect, time: f64, owl_blink: f64, look_progress
         srgb(0.28, 0.43, 0.50, 0.92),
         1.7,
     );
-    // Foreground deep pine hills (Layer 3).
     draw_hill(
         x0,
         y0,
@@ -755,26 +1476,27 @@ pub fn draw_horizon_scene(rect: NSRect, time: f64, owl_blink: f64, look_progress
         draw_oval(dx, dy, 3.0, 3.0).fill();
     }
 
-    // Pipo perched peacefully on the left side, gazing softly toward the distant sun!
+    // Active avatar perched peacefully on the left side, gazing softly toward the distant sun.
     let breath = (time * 1.9).sin() * 0.025;
     let gaze_wave = 0.72 + (time * 0.7).sin() * 0.14;
-    let pose = OwlPose {
-        blink: owl_blink,
+    let mascot_radius = if mascot == Mascot::Bunny { 42.0 } else { 46.0 };
+    let pose = MascotPose {
+        blink: mascot_blink,
         gaze_x: gaze_wave,
         gaze_y: 0.16,
         wing_lift: (time * 1.2).sin().abs() * 0.08,
         breath,
         ear_perk: (time * 1.1).sin() * 0.15,
         tilt: -0.05 + (time * 0.8).sin() * 0.025,
-        sparkle: if owl_blink > 0.7 { 0.85 } else { 0.25 },
+        sparkle: if mascot_blink > 0.7 { 0.85 } else { 0.25 },
         alpha: 1.0,
         show_branch: true,
         show_soft_halo: true,
         time,
     };
-    draw_owl(x0 + w * 0.25, y0 + h * 0.42, 46.0, &pose);
+    draw_mascot(mascot, x0 + w * 0.25, y0 + h * 0.41, mascot_radius, &pose);
 
-    // Tiny subtle inner border highlight.
+    // Subtle inner border highlight.
     srgb(1.0, 1.0, 1.0, 0.18).setStroke();
     clip.setLineWidth(1.5);
     clip.stroke();
@@ -821,7 +1543,6 @@ pub fn draw_progress_ring(cx: f64, cy: f64, radius: f64, progress: f64, secs_lef
     let line_w = 5.5;
     let p = progress.clamp(0.0, 1.0);
 
-    // Track ring.
     let track = NSBezierPath::bezierPath();
     track.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise(
         NSPoint::new(cx, cy),
@@ -834,7 +1555,6 @@ pub fn draw_progress_ring(cx: f64, cy: f64, radius: f64, progress: f64, secs_lef
     srgb(1.0, 1.0, 1.0, 0.16).setStroke();
     track.stroke();
 
-    // Active progress arc starting from 12 o'clock (90°), sweeping clockwise.
     if p > 0.005 {
         let start_deg = 90.0;
         let end_deg = 90.0 - p * 360.0;
@@ -851,7 +1571,6 @@ pub fn draw_progress_ring(cx: f64, cy: f64, radius: f64, progress: f64, secs_lef
         srgb(0.96, 0.78, 0.46, 0.96).setStroke();
         arc.stroke();
 
-        // Glowing leading dot on the progress arc tip.
         let rad = end_deg.to_radians();
         let dot_x = cx + radius * rad.cos();
         let dot_y = cy + radius * rad.sin();
@@ -859,7 +1578,6 @@ pub fn draw_progress_ring(cx: f64, cy: f64, radius: f64, progress: f64, secs_lef
         draw_oval(dot_x, dot_y, 4.5, 4.5).fill();
     }
 
-    // Countdown number.
     let label = NSString::from_str(&format!("{secs_left}"));
     let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, unsafe { NSFontWeightSemibold });
     let color = srgb(1.0, 0.97, 0.92, 0.96);
@@ -891,8 +1609,28 @@ pub fn draw_progress_ring(cx: f64, cy: f64, radius: f64, progress: f64, secs_lef
     }
 }
 
-/// Create a crisp template `NSImage` owl-head icon for the macOS menu bar (auto Light/Dark mode).
-pub fn create_menu_bar_icon(paused: bool) -> Retained<NSImage> {
+fn draw_menu_bar_eyes(lx: f64, rx: f64, y: f64, eye_r: f64, paused: bool) {
+    if paused {
+        for ex in [lx, rx] {
+            let e = NSBezierPath::bezierPath();
+            e.moveToPoint(NSPoint::new(ex - 1.5, y));
+            e.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(ex + 1.5, y),
+                NSPoint::new(ex - 0.5, y - 1.0),
+                NSPoint::new(ex + 0.5, y - 1.0),
+            );
+            e.setLineWidth(1.3);
+            e.setLineCapStyle(NSLineCapStyle::Round);
+            e.stroke();
+        }
+    } else {
+        draw_oval(lx, y, eye_r, eye_r).fill();
+        draw_oval(rx, y, eye_r, eye_r).fill();
+    }
+}
+
+/// Create a crisp template `NSImage` silhouette matching the selected avatar for the macOS menu bar.
+pub fn create_menu_bar_icon(mascot: Mascot, paused: bool) -> Retained<NSImage> {
     let size = NSSize::new(18.0, 18.0);
     let image = NSImage::initWithSize(NSImage::alloc(), size);
     #[allow(deprecated)]
@@ -902,68 +1640,175 @@ pub fn create_menu_bar_icon(paused: bool) -> Retained<NSImage> {
     ink.setStroke();
     ink.setFill();
 
-    // Cute rounded owl silhouette.
-    let head = NSBezierPath::bezierPath();
-    head.moveToPoint(NSPoint::new(3.2, 14.8));
-    head.lineToPoint(NSPoint::new(5.8, 13.0));
-    head.curveToPoint_controlPoint1_controlPoint2(
-        NSPoint::new(12.2, 13.0),
-        NSPoint::new(7.8, 13.8),
-        NSPoint::new(10.2, 13.8),
-    );
-    head.lineToPoint(NSPoint::new(14.8, 14.8));
-    head.curveToPoint_controlPoint1_controlPoint2(
-        NSPoint::new(15.2, 8.2),
-        NSPoint::new(15.6, 12.2),
-        NSPoint::new(15.6, 10.2),
-    );
-    head.curveToPoint_controlPoint1_controlPoint2(
-        NSPoint::new(9.0, 2.4),
-        NSPoint::new(14.6, 4.4),
-        NSPoint::new(12.0, 2.4),
-    );
-    head.curveToPoint_controlPoint1_controlPoint2(
-        NSPoint::new(2.8, 8.2),
-        NSPoint::new(6.0, 2.4),
-        NSPoint::new(3.4, 4.4),
-    );
-    head.curveToPoint_controlPoint1_controlPoint2(
-        NSPoint::new(3.2, 14.8),
-        NSPoint::new(2.4, 10.2),
-        NSPoint::new(2.4, 12.2),
-    );
-    head.closePath();
-    head.setLineWidth(1.55);
-    head.setLineJoinStyle(NSLineJoinStyle::Round);
-    head.stroke();
-
-    if paused {
-        // Closed sleepy eyes when paused.
-        for ex in [6.4_f64, 11.6_f64] {
-            let e = NSBezierPath::bezierPath();
-            e.moveToPoint(NSPoint::new(ex - 1.5, 9.2));
-            e.curveToPoint_controlPoint1_controlPoint2(
-                NSPoint::new(ex + 1.5, 9.2),
-                NSPoint::new(ex - 0.5, 8.2),
-                NSPoint::new(ex + 0.5, 8.2),
+    match mascot {
+        Mascot::Owl => {
+            let head = NSBezierPath::bezierPath();
+            head.moveToPoint(NSPoint::new(3.2, 14.8));
+            head.lineToPoint(NSPoint::new(5.8, 13.0));
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(12.2, 13.0),
+                NSPoint::new(7.8, 13.8),
+                NSPoint::new(10.2, 13.8),
             );
-            e.setLineWidth(1.3);
-            e.setLineCapStyle(NSLineCapStyle::Round);
-            e.stroke();
-        }
-    } else {
-        // Bright open round owl eyes.
-        draw_oval(6.4, 9.3, 1.55, 1.55).fill();
-        draw_oval(11.6, 9.3, 1.55, 1.55).fill();
-    }
+            head.lineToPoint(NSPoint::new(14.8, 14.8));
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(15.2, 8.2),
+                NSPoint::new(15.6, 12.2),
+                NSPoint::new(15.6, 10.2),
+            );
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(9.0, 2.4),
+                NSPoint::new(14.6, 4.4),
+                NSPoint::new(12.0, 2.4),
+            );
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(2.8, 8.2),
+                NSPoint::new(6.0, 2.4),
+                NSPoint::new(3.4, 4.4),
+            );
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(3.2, 14.8),
+                NSPoint::new(2.4, 10.2),
+                NSPoint::new(2.4, 12.2),
+            );
+            head.closePath();
+            head.setLineWidth(1.55);
+            head.setLineJoinStyle(NSLineJoinStyle::Round);
+            head.stroke();
 
-    // Tiny triangle beak.
-    let beak = NSBezierPath::bezierPath();
-    beak.moveToPoint(NSPoint::new(8.0, 7.2));
-    beak.lineToPoint(NSPoint::new(10.0, 7.2));
-    beak.lineToPoint(NSPoint::new(9.0, 5.4));
-    beak.closePath();
-    beak.fill();
+            draw_menu_bar_eyes(6.4, 11.6, 9.3, 1.55, paused);
+
+            let beak = NSBezierPath::bezierPath();
+            beak.moveToPoint(NSPoint::new(8.0, 7.2));
+            beak.lineToPoint(NSPoint::new(10.0, 7.2));
+            beak.lineToPoint(NSPoint::new(9.0, 5.4));
+            beak.closePath();
+            beak.fill();
+        }
+        Mascot::Cat => {
+            let head = NSBezierPath::bezierPath();
+            head.moveToPoint(NSPoint::new(3.6, 15.2));
+            head.lineToPoint(NSPoint::new(6.4, 12.4));
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(11.6, 12.4),
+                NSPoint::new(8.0, 12.8),
+                NSPoint::new(10.0, 12.8),
+            );
+            head.lineToPoint(NSPoint::new(14.4, 15.2));
+            head.lineToPoint(NSPoint::new(15.2, 9.0));
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(9.0, 2.8),
+                NSPoint::new(15.2, 5.0),
+                NSPoint::new(12.6, 2.8),
+            );
+            head.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(2.8, 9.0),
+                NSPoint::new(5.4, 2.8),
+                NSPoint::new(2.8, 5.0),
+            );
+            head.closePath();
+            head.setLineWidth(1.5);
+            head.setLineJoinStyle(NSLineJoinStyle::Round);
+            head.stroke();
+
+            draw_menu_bar_eyes(6.6, 11.4, 8.6, 1.35, paused);
+
+            // Cute triangle nose.
+            let nose = NSBezierPath::bezierPath();
+            nose.moveToPoint(NSPoint::new(8.2, 6.4));
+            nose.lineToPoint(NSPoint::new(9.8, 6.4));
+            nose.lineToPoint(NSPoint::new(9.0, 5.3));
+            nose.closePath();
+            nose.fill();
+
+            // Delicate side whiskers.
+            for side in [-1.0_f64, 1.0_f64] {
+                for dy in [0.6, -0.8] {
+                    let w = NSBezierPath::bezierPath();
+                    w.moveToPoint(NSPoint::new(9.0 + side * 4.5, 6.0 + dy));
+                    w.lineToPoint(NSPoint::new(9.0 + side * 7.6, 6.1 + dy * 1.4));
+                    w.setLineWidth(1.0);
+                    w.setLineCapStyle(NSLineCapStyle::Round);
+                    w.stroke();
+                }
+            }
+        }
+        Mascot::Frog => {
+            // Cute frog head with raised eye bumps.
+            let outline = NSBezierPath::bezierPath();
+            outline.moveToPoint(NSPoint::new(2.6, 7.6));
+            outline.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(4.2, 11.2),
+                NSPoint::new(2.6, 9.8),
+                NSPoint::new(3.2, 10.6),
+            );
+            outline.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(8.1, 11.7),
+                NSPoint::new(4.4, 14.8),
+                NSPoint::new(8.1, 14.8),
+            );
+            outline.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(9.9, 11.7),
+                NSPoint::new(8.6, 11.9),
+                NSPoint::new(9.4, 11.9),
+            );
+            outline.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(13.8, 11.2),
+                NSPoint::new(9.9, 14.8),
+                NSPoint::new(13.6, 14.8),
+            );
+            outline.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(15.4, 7.6),
+                NSPoint::new(14.8, 10.6),
+                NSPoint::new(15.4, 9.8),
+            );
+            outline.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(9.0, 2.8),
+                NSPoint::new(15.4, 4.2),
+                NSPoint::new(12.8, 2.8),
+            );
+            outline.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(2.6, 7.6),
+                NSPoint::new(5.2, 2.8),
+                NSPoint::new(2.6, 4.2),
+            );
+            outline.closePath();
+            outline.setLineWidth(1.5);
+            outline.setLineJoinStyle(NSLineJoinStyle::Round);
+            outline.stroke();
+
+            draw_menu_bar_eyes(6.1, 11.9, 12.1, 1.15, paused);
+
+            let smile = NSBezierPath::bezierPath();
+            smile.moveToPoint(NSPoint::new(6.2, 6.9));
+            smile.curveToPoint_controlPoint1_controlPoint2(
+                NSPoint::new(11.8, 6.9),
+                NSPoint::new(7.8, 5.2),
+                NSPoint::new(10.2, 5.2),
+            );
+            smile.setLineWidth(1.25);
+            smile.setLineCapStyle(NSLineCapStyle::Round);
+            smile.stroke();
+        }
+        Mascot::Bunny => {
+            // Tall upright bunny ears.
+            for cx in [6.4_f64, 11.6_f64] {
+                let ear = draw_oval(cx, 13.0, 1.85, 3.6);
+                ear.setLineWidth(1.45);
+                ear.stroke();
+            }
+
+            // Round mochi head overlapping lower ear line slightly.
+            let face = draw_oval(9.0, 6.4, 5.8, 4.4);
+            face.setLineWidth(1.5);
+            face.stroke();
+
+            draw_menu_bar_eyes(6.7, 11.3, 6.9, 1.2, paused);
+
+            // Tiny cute nose dot.
+            draw_oval(9.0, 4.9, 0.85, 0.6).fill();
+        }
+    }
 
     #[allow(deprecated)]
     image.unlockFocus();

@@ -307,7 +307,7 @@ pub fn blink_peek_pose(p: f64) -> (f64, f64, f64, f64, f64) {
         0.0
     };
 
-    // Cute wing flutter as Pipo peeks in and closes eyes.
+    // Cute wing/ear/tail flutter as the mascot peeks in and closes eyes.
     let wing = (p * std::f64::consts::PI).sin() * 0.25 + blink * 0.15;
     let tilt = (p * std::f64::consts::TAU).sin() * 0.045;
 

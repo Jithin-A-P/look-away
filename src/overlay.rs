@@ -11,10 +11,10 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
-use crate::config::{BlinkPosition, BlinkStyle};
+use crate::config::{BlinkPosition, BlinkStyle, Mascot};
 use crate::mascot::{
-    draw_blink_badge, draw_break_card_bg, draw_centered_text, draw_horizon_scene, draw_owl,
-    draw_progress_ring, OwlPose,
+    draw_blink_badge, draw_break_card_bg, draw_centered_text, draw_horizon_scene, draw_mascot,
+    draw_progress_ring, MascotPose,
 };
 
 const BLINK_WIN_W: f64 = 136.0;
@@ -25,7 +25,8 @@ const CARD_H: f64 = 456.0;
 
 #[derive(Debug, Clone)]
 pub struct BlinkViewData {
-    pub pose: OwlPose,
+    pub mascot: Mascot,
+    pub pose: MascotPose,
     pub slide_offset: f64,
     pub badge_alpha: f64,
     pub slide_dir_y: f64,
@@ -34,7 +35,8 @@ pub struct BlinkViewData {
 impl Default for BlinkViewData {
     fn default() -> Self {
         Self {
-            pose: OwlPose::default(),
+            mascot: Mascot::default(),
+            pose: MascotPose::default(),
             slide_offset: 0.0,
             badge_alpha: 0.0,
             slide_dir_y: -1.0,
@@ -44,10 +46,11 @@ impl Default for BlinkViewData {
 
 #[derive(Debug, Clone)]
 pub struct LookAwayViewData {
+    pub mascot: Mascot,
     pub progress: f64,
     pub secs_left: u64,
     pub time: f64,
-    pub owl_blink: f64,
+    pub mascot_blink: f64,
     pub fade_alpha: f64,
     pub tip_index: usize,
     pub is_primary: bool,
@@ -56,10 +59,11 @@ pub struct LookAwayViewData {
 impl Default for LookAwayViewData {
     fn default() -> Self {
         Self {
+            mascot: Mascot::default(),
             progress: 0.0,
             secs_left: 20,
             time: 0.0,
-            owl_blink: 0.0,
+            mascot_blink: 0.0,
             fade_alpha: 1.0,
             tip_index: 0,
             is_primary: true,
@@ -104,7 +108,8 @@ define_class!(
 
             let mut pose = d.pose;
             pose.show_soft_halo = true;
-            draw_owl(cx, cy, 38.0, &pose);
+            let radius = if d.mascot == Mascot::Bunny { 34.0 } else { 38.0 };
+            draw_mascot(d.mascot, cx, cy, radius, &pose);
 
             if d.badge_alpha > 0.02 {
                 draw_blink_badge(cx, cy - 52.0, d.badge_alpha);
@@ -164,12 +169,12 @@ define_class!(
             );
             draw_break_card_bg(card_rect);
 
-            // Scenic horizon with Pipo gazing far into the distance.
+            // Scenic horizon with the active avatar gazing far into the distance.
             let scene_rect = NSRect::new(
                 NSPoint::new(card_rect.origin.x + 32.0, card_rect.origin.y + CARD_H - 236.0),
                 NSSize::new(CARD_W - 64.0, 204.0),
             );
-            draw_horizon_scene(scene_rect, d.time, d.owl_blink, d.progress);
+            draw_horizon_scene(scene_rect, d.mascot, d.time, d.mascot_blink, d.progress);
 
             // Heading text.
             let title_font = NSFont::systemFontOfSize_weight(24.0, unsafe { NSFontWeightSemibold });
@@ -195,8 +200,9 @@ define_class!(
             if !d.is_primary {
                 let note_font = NSFont::systemFontOfSize_weight(11.5, unsafe { NSFontWeightMedium });
                 let note_color = NSColor::colorWithSRGBRed_green_blue_alpha(0.70, 0.80, 0.86, 0.65);
+                let badge_text = format!("{} • 20-20-20 Rule", d.mascot.name());
                 draw_centered_text(
-                    "Pipo • 20-20-20 Rule",
+                    &badge_text,
                     cx,
                     card_rect.origin.y + 24.0,
                     &note_font,

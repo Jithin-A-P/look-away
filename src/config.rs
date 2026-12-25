@@ -1,6 +1,59 @@
 use std::fs;
 use std::path::PathBuf;
 
+/// Selectable animated avatar shown in blink cues, look-away breaks, and the menu bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mascot {
+    #[default]
+    Owl,
+    Cat,
+    Frog,
+    Bunny,
+}
+
+impl Mascot {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Owl => "owl",
+            Self::Cat => "cat",
+            Self::Frog => "frog",
+            Self::Bunny => "bunny",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "owl" => Some(Self::Owl),
+            "cat" => Some(Self::Cat),
+            "frog" => Some(Self::Frog),
+            "bunny" => Some(Self::Bunny),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Owl => "Pipo",
+            Self::Cat => "Momo",
+            Self::Frog => "Boba",
+            Self::Bunny => "Mochi",
+        }
+    }
+
+    pub fn menu_label(self) -> &'static str {
+        match self {
+            Self::Owl => "Pipo the Owl (Default)",
+            Self::Cat => "Momo the Cat",
+            Self::Frog => "Boba the Frog",
+            Self::Bunny => "Mochi the Bunny",
+        }
+    }
+
+    pub fn all() -> [Self; 4] {
+        [Self::Owl, Self::Cat, Self::Frog, Self::Bunny]
+    }
+}
+
 /// Screen corner or edge where the blink reminder mascot appears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlinkPosition {
@@ -90,6 +143,8 @@ impl BlinkStyle {
 /// User-configurable settings persisted to Application Support.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
+    /// Selected animated avatar companion.
+    pub mascot: Mascot,
     /// Seconds between blink cues (0 disables blink reminders).
     /// Research default: 8s — right before tear film breakup (5–10s) and less intrusive than 5s.
     pub blink_interval_secs: u64,
@@ -114,6 +169,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            mascot: Mascot::default(),
             blink_interval_secs: 8,
             blink_style: BlinkStyle::PeekAndFade,
             blink_position: BlinkPosition::BottomRight,
@@ -162,7 +218,9 @@ impl Config {
 
     pub fn serialize(&self) -> String {
         format!(
-            "# LookAway settings (Pipo the Owl)\n\
+            "# LookAway settings\n\
+             # Avatar companion: owl (Pipo), cat (Momo), frog (Boba), bunny (Mochi)\n\
+             mascot={}\n\
              # Blink interval in seconds (0 = off; research: 5s clinical trial, 8s balanced, 10s gentle)\n\
              blink_interval_secs={}\n\
              blink_style={}\n\
@@ -173,6 +231,7 @@ impl Config {
              look_away_duration_secs={}\n\
              idle_reset_secs={}\n\
              sound_enabled={}\n",
+            self.mascot.as_str(),
             self.blink_interval_secs,
             self.blink_style.as_str(),
             self.blink_position.as_str(),
@@ -197,6 +256,11 @@ impl Config {
             let key = key.trim();
             let val = value.trim();
             match key {
+                "mascot" => {
+                    if let Some(m) = Mascot::from_str(val) {
+                        cfg.mascot = m;
+                    }
+                }
                 "blink_interval_secs" => {
                     if let Ok(v) = val.parse::<u64>() {
                         cfg.blink_interval_secs = if v == 0 { 0 } else { v.clamp(3, 300) };
@@ -271,6 +335,7 @@ mod tests {
     #[test]
     fn round_trip_serialization() {
         let cfg = Config {
+            mascot: Mascot::Frog,
             blink_interval_secs: 5,
             blink_style: BlinkStyle::Perched,
             blink_position: BlinkPosition::TopCenter,
@@ -282,6 +347,16 @@ mod tests {
         };
         let parsed = Config::parse(&cfg.serialize());
         assert_eq!(parsed, cfg);
+    }
+
+    #[test]
+    fn mascot_parses_all_and_defaults_safely() {
+        for m in Mascot::all() {
+            assert_eq!(Mascot::from_str(m.as_str()), Some(m));
+        }
+        assert_eq!(Mascot::from_str("CAT"), Some(Mascot::Cat));
+        assert_eq!(Config::parse("mascot=unknown\n").mascot, Mascot::Owl);
+        assert_eq!(Config::parse("blink_interval_secs=8\n").mascot, Mascot::Owl);
     }
 
     #[test]
