@@ -1,0 +1,201 @@
+name: Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (semver, e.g. 0.2.0 or v0.2.0)"
+        required: true
+        type: string
+      arch:
+        description: "macOS target architecture"
+        required: true
+        type: choice
+        default: universal
+        options:
+          - universal
+          - arm64
+          - x86_64
+      prerelease:
+        description: "Mark release as pre-release"
+        required: false
+        type: boolean
+        default: false
+      draft:
+        description: "Create as draft release (review before publishing)"
+        required: false
+        type: boolean
+        default: false
+      release_notes:
+        description: "Optional extra release notes"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & Publish macOS App
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate and normalize version
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_ARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+          raw="${INPUT_VERSION#v}"
+          raw="$(echo "${raw}" | xargs)"
+          if [[ ! "${raw}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '${INPUT_VERSION}'. Expected semver like 0.2.0 or v0.2.0."
+            exit 1
+          fi
+          tag="v${raw}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "::error::Tag ${tag} already exists. Please choose a new version."
+            exit 1
+          fi
+          echo "version=${raw}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "arch=${INPUT_ARCH}" >> "${GITHUB_OUTPUT}"
+          echo "asset_name=LookAway-${raw}-macOS-${INPUT_ARCH}.zip" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust toolchain targets
+        env:
+          ARCH: ${{ steps.meta.outputs.arch }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          case "${ARCH}" in
+            universal)
+              rustup target add aarch64-apple-darwin x86_64-apple-darwin
+              ;;
+            arm64)
+              rustup target add aarch64-apple-darwin
+              ;;
+            x86_64)
+              rustup target add x86_64-apple-darwin
+              ;;
+            *)
+              echo "::error::Unsupported arch: ${ARCH}"
+              exit 1
+              ;;
+          esac
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-${{ steps.meta.outputs.arch }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-${{ steps.meta.outputs.arch }}-
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Build and bundle LookAway.app
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          TARGET_ARCH: ${{ steps.meta.outputs.arch }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/bundle_app.sh
+          ./scripts/bundle_app.sh --version "${APP_VERSION}" --arch "${TARGET_ARCH}"
+
+          APP_PATH="target/release/LookAway.app"
+          ASSET_NAME="LookAway-${APP_VERSION}-macOS-${TARGET_ARCH}.zip"
+          ARCHIVE_PATH="target/release/${ASSET_NAME}"
+
+          # Verify Mach-O architectures and Info.plist
+          plutil -lint "${APP_PATH}/Contents/Info.plist"
+          file "${APP_PATH}/Contents/MacOS/LookAway"
+
+          # Ad-hoc sign so Apple Silicon runs the app smoothly if quarantine is cleared
+          codesign --force --deep --sign - "${APP_PATH}"
+
+          ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${ARCHIVE_PATH}"
+          shasum -a 256 "${ARCHIVE_PATH}" | tee "target/release/${ASSET_NAME}.sha256"
+
+      - name: Generate release notes
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ARCH: ${{ steps.meta.outputs.arch }}
+          ASSET_NAME: ${{ steps.meta.outputs.asset_name }}
+          EXTRA_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          SHA="$(awk '{print $1}' "target/release/${ASSET_NAME}.sha256")"
+          {
+            echo "## LookAway ${TAG}"
+            echo ""
+            if [[ -n "${EXTRA_NOTES}" ]]; then
+              echo "${EXTRA_NOTES}"
+              echo ""
+            fi
+            echo "### Build Info"
+            echo "- **Version:** \`${APP_VERSION}\`"
+            echo "- **Architecture:** \`${ARCH}\`"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo ""
+            echo "### Install (macOS)"
+            echo "1. Download **\`${ASSET_NAME}\`** below and unzip it."
+            echo "2. Move **\`LookAway.app\`** into \`/Applications/\`."
+            echo "3. Because this release is unsigned, if macOS blocks the first launch run:"
+            echo '   ```bash'
+            echo '   xattr -dr com.apple.quarantine /Applications/LookAway.app'
+            echo '   open /Applications/LookAway.app'
+            echo '   ```'
+            echo "4. *(Optional)* Add \`LookAway.app\` to **System Settings → General → Login Items**."
+            echo ""
+            echo "### Checksum (SHA-256)"
+            echo '```'
+            echo "${SHA}  ${ASSET_NAME}"
+            echo '```'
+          } > release_notes.md
+
+      - name: Create GitHub Release and upload archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ASSET_NAME: ${{ steps.meta.outputs.asset_name }}
+          IS_DRAFT: ${{ inputs.draft }}
+          IS_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=(
+            release create "${TAG}"
+            "target/release/${ASSET_NAME}"
+            "target/release/${ASSET_NAME}.sha256"
+            --title "LookAway ${TAG}"
+            --target "${GITHUB_SHA}"
+            --notes-file release_notes.md
+          )
+          if [[ "${IS_DRAFT}" == "true" ]]; then
+            args+=(--draft)
+          fi
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"
