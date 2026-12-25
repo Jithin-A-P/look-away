@@ -116,6 +116,10 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
 </plist>
 PLIST
 
+echo "Signing ${APP_NAME}.app (ad-hoc)..."
+codesign --force --deep --sign - "${APP_DIR}"
+codesign --verify --deep --strict "${APP_DIR}"
+
 echo "Created app bundle at: ${APP_DIR} (v${VERSION}, arch=${ARCH})"
 echo "To install: cp -R \"${APP_DIR}\" /Applications/"
 echo "To launch:  open \"${APP_DIR}\""
