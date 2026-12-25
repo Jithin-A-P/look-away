@@ -7,6 +7,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="${ROOT_DIR}/target/release/${APP_NAME}.app"
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
+RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 VERSION=""
 ARCH="native"
@@ -48,7 +49,7 @@ if [[ -z "${BUILD_NUMBER}" ]]; then
 fi
 
 rm -rf "${APP_DIR}"
-mkdir -p "${MACOS_DIR}"
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 case "${ARCH}" in
   native)
@@ -83,6 +84,10 @@ esac
 
 chmod +x "${MACOS_DIR}/${APP_NAME}"
 
+if [[ -f "${ROOT_DIR}/assets/AppIcon.icns" ]]; then
+  cp "${ROOT_DIR}/assets/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+fi
+
 cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -92,6 +97,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>LookAway</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.local.look-away</string>
     <key>CFBundleInfoDictionaryVersion</key>
