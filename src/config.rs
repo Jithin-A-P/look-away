@@ -9,6 +9,7 @@ pub enum Mascot {
     Cat,
     Frog,
     Bunny,
+    Dog,
 }
 
 impl Mascot {
@@ -18,6 +19,7 @@ impl Mascot {
             Self::Cat => "cat",
             Self::Frog => "frog",
             Self::Bunny => "bunny",
+            Self::Dog => "dog",
         }
     }
 
@@ -27,6 +29,7 @@ impl Mascot {
             "cat" => Some(Self::Cat),
             "frog" => Some(Self::Frog),
             "bunny" => Some(Self::Bunny),
+            "dog" => Some(Self::Dog),
             _ => None,
         }
     }
@@ -37,6 +40,7 @@ impl Mascot {
             Self::Cat => "Momo",
             Self::Frog => "Boba",
             Self::Bunny => "Mochi",
+            Self::Dog => "Miso",
         }
     }
 
@@ -46,11 +50,12 @@ impl Mascot {
             Self::Cat => "Momo the Cat",
             Self::Frog => "Boba the Frog",
             Self::Bunny => "Mochi the Bunny",
+            Self::Dog => "Miso the Dog",
         }
     }
 
-    pub fn all() -> [Self; 4] {
-        [Self::Owl, Self::Cat, Self::Frog, Self::Bunny]
+    pub fn all() -> [Self; 5] {
+        [Self::Owl, Self::Cat, Self::Frog, Self::Bunny, Self::Dog]
     }
 }
 
@@ -219,7 +224,7 @@ impl Config {
     pub fn serialize(&self) -> String {
         format!(
             "# LookAway settings\n\
-             # Avatar companion: owl (Pipo), cat (Momo), frog (Boba), bunny (Mochi)\n\
+             # Avatar companion: owl (Pipo), cat (Momo), frog (Boba), bunny (Mochi), dog (Miso)\n\
              mascot={}\n\
              # Blink interval in seconds (0 = off; research: 5s clinical trial, 8s balanced, 10s gentle)\n\
              blink_interval_secs={}\n\
@@ -355,6 +360,7 @@ mod tests {
             assert_eq!(Mascot::from_str(m.as_str()), Some(m));
         }
         assert_eq!(Mascot::from_str("CAT"), Some(Mascot::Cat));
+        assert_eq!(Mascot::from_str("DOG"), Some(Mascot::Dog));
         assert_eq!(Config::parse("mascot=unknown\n").mascot, Mascot::Owl);
         assert_eq!(Config::parse("blink_interval_secs=8\n").mascot, Mascot::Owl);
     }

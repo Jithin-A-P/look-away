@@ -13,8 +13,8 @@ use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
 use crate::config::{BlinkPosition, BlinkStyle, Mascot};
 use crate::mascot::{
-    draw_blink_badge, draw_break_card_bg, draw_centered_text, draw_horizon_scene, draw_mascot,
-    draw_progress_ring, MascotPose,
+    break_theme, draw_blink_badge, draw_break_card_bg, draw_centered_text, draw_horizon_scene,
+    draw_mascot, draw_progress_ring, MascotPose,
 };
 
 const BLINK_WIN_W: f64 = 136.0;
@@ -112,7 +112,7 @@ define_class!(
             draw_mascot(d.mascot, cx, cy, radius, &pose);
 
             if d.badge_alpha > 0.02 {
-                draw_blink_badge(cx, cy - 52.0, d.badge_alpha);
+                draw_blink_badge(d.mascot, cx, cy - 52.0, d.badge_alpha);
             }
         }
     }
@@ -156,8 +156,15 @@ define_class!(
             let d = self.ivars().data.borrow();
             let alpha = d.fade_alpha.clamp(0.0, 1.0);
 
-            // Soft twilight-sage translucent backdrop to instantly rest the eyes.
-            let backdrop = NSColor::colorWithSRGBRed_green_blue_alpha(0.06, 0.11, 0.15, 0.72);
+            let theme = break_theme(d.mascot);
+
+            // Soft avatar-themed translucent backdrop to instantly rest the eyes.
+            let backdrop = NSColor::colorWithSRGBRed_green_blue_alpha(
+                theme.backdrop.0,
+                theme.backdrop.1,
+                theme.backdrop.2,
+                theme.backdrop.3,
+            );
             backdrop.setFill();
             objc2_app_kit::NSBezierPath::fillRect(bounds);
 
@@ -167,20 +174,20 @@ define_class!(
                 NSPoint::new(cx - CARD_W / 2.0, cy - CARD_H / 2.0),
                 NSSize::new(CARD_W, CARD_H),
             );
-            draw_break_card_bg(card_rect);
+            draw_break_card_bg(card_rect, d.mascot);
 
-            // Scenic horizon with the active avatar gazing far into the distance.
+            // Avatar-specific scenic break world with the mascot gazing into the distance.
             let scene_rect = NSRect::new(
                 NSPoint::new(card_rect.origin.x + 32.0, card_rect.origin.y + CARD_H - 236.0),
                 NSSize::new(CARD_W - 64.0, 204.0),
             );
             draw_horizon_scene(scene_rect, d.mascot, d.time, d.mascot_blink, d.progress);
 
-            // Heading text.
+            // Avatar-specific calming heading text.
             let title_font = NSFont::systemFontOfSize_weight(24.0, unsafe { NSFontWeightSemibold });
             let title_color = NSColor::colorWithSRGBRed_green_blue_alpha(0.99, 0.96, 0.90, 0.97);
             draw_centered_text(
-                "Look 20 Feet Away",
+                theme.heading,
                 cx,
                 card_rect.origin.y + 178.0,
                 &title_font,
@@ -193,8 +200,15 @@ define_class!(
             let sub_color = NSColor::colorWithSRGBRed_green_blue_alpha(0.80, 0.88, 0.92, 0.86);
             draw_centered_text(tip, cx, card_rect.origin.y + 153.0, &sub_font, &sub_color);
 
-            // Circular countdown progress ring.
-            draw_progress_ring(cx, card_rect.origin.y + 98.0, 40.0, d.progress, d.secs_left);
+            // Circular countdown progress ring matching the avatar theme.
+            draw_progress_ring(
+                d.mascot,
+                cx,
+                card_rect.origin.y + 98.0,
+                40.0,
+                d.progress,
+                d.secs_left,
+            );
 
             // Subtle rule badge on secondary monitors without buttons.
             if !d.is_primary {
