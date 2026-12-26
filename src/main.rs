@@ -15,7 +15,7 @@ fn print_help() {
     println!(
         "LookAway — Cute macOS background eye-care companion\n\
          \n\
-         Avatars: Pipo the Owl, Momo the Cat, Boba the Frog, Mochi the Bunny\n\
+         Avatars: Pipo the Owl, Momo the Cat, Boba the Frog, Mochi the Bunny, Miso the Dog\n\
          (switch anytime from the menu bar)\n\
          \n\
          USAGE:\n\

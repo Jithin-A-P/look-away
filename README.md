@@ -1,6 +1,6 @@
 # LookAway
 
-A lightweight, native macOS **Rust** menu-bar app featuring **4 selectable animated vector avatars**—**Pipo the Owl**, **Momo the Cat**, **Boba the Frog**, and **Mochi the Bunny**—that float above any app (including fullscreen spaces) to remind you to **blink fully** and **look away** from your screen.
+A lightweight, native macOS **Rust** menu-bar app featuring **5 selectable animated vector avatars**—**Pipo the Owl**, **Momo the Cat**, **Boba the Frog**, **Mochi the Bunny**, and **Miso the Dog**—that float above any app (including fullscreen spaces) to remind you to **blink fully** and **look away** from your screen.
 
 No Electron, no Dock icon clutter, no external image assets—just pure Retina AppKit + CoreGraphics drawing compiled into a tiny native binary.
 
@@ -10,12 +10,13 @@ No Electron, no Dock icon clutter, no external image assets—just pure Retina A
 
 Switch companions anytime from the menu bar under **Avatar**. Your choice updates the blink overlay, the 20-20-20 horizon scene, and the matching Light/Dark Mode menu bar template icon—and persists automatically to your config file.
 
-| Avatar | Config Key | Style |
-| :--- | :--- | :--- |
-| **Pipo the Owl** *(Default)* | `owl` | Sage-slate plumage, ear tufts, scalloped belly, honey beak |
-| **Momo the Cat** | `cat` | Warm ginger tabby, pointed pink ears, whiskers, swaying curled tail |
-| **Boba the Frog** | `frog` | Matcha-sage plump frog, raised expressive eyes, gentle smile, lilypad leaf |
-| **Mochi the Bunny** | `bunny` | Soft cream-oat bunny, tall blush-lined ears, fluffy cotton tail |
+| Avatar | Config Key | Style | Break Scene |
+| :--- | :--- | :--- | :--- |
+| **Pipo the Owl** *(Default)* | `owl` | Sage-slate plumage, ear tufts, scalloped belly, honey beak | Twilight pine hills & wooden branch |
+| **Momo the Cat** | `cat` | Warm ginger tabby, pointed pink ears, whiskers, swaying curled tail | Golden-hour window sill cushion & sunset rooftops |
+| **Boba the Frog** | `frog` | Matcha-sage plump frog, raised expressive eyes, gentle smile | Misty dawn lotus pond & floating lilypad |
+| **Mochi the Bunny** | `bunny` | Soft cream-oat bunny, tall blush-lined ears, fluffy cotton tail | Pastel morning meadow & clover daisies |
+| **Miso the Dog** | `dog` | Honey-caramel pup, floppy ears, cream muzzle, coral collar, wagging tail | Sunny park hill & woven picnic mat |
 
 ---
 
@@ -47,9 +48,9 @@ Switch companions anytime from the menu bar under **Avatar**. Your choice update
 ## Features
 
 - **Pure Background Menu Bar App** (`NSApplicationActivationPolicy::Accessory` / `LSUIElement = true`) with a template icon matching your active avatar that adapts to Light & Dark Mode.
-- **4 Selectable Avatars:** pick between **Pipo the Owl**, **Momo the Cat**, **Boba the Frog**, and **Mochi the Bunny** straight from the menu bar (`Avatar` submenu) with an instant blink preview.
+- **5 Selectable Avatars:** pick between **Pipo the Owl**, **Momo the Cat**, **Boba the Frog**, **Mochi the Bunny**, and **Miso the Dog** straight from the menu bar (`Avatar` submenu) with an instant blink preview.
 - **Above Everything, Click-Through Blink Overlay:** `NSPanel` configured at `NSScreenSaverWindowLevel` with `CanJoinAllSpaces | FullScreenAuxiliary | Stationary | IgnoresCycle` and `ignoresMouseEvents = true`, so it never steals focus or blocks clicks—even over fullscreen videos or editors.
-- **Multi-Monitor Look-Away Break Overlay:** spans all connected displays with a calming twilight backdrop, animated horizon scene (drifting clouds, twinkling stars, glowing distant sun, layered hills), your chosen avatar gazing into the distance, a smooth circular countdown ring, rotating eye-care tips, and **Skip Break** / **Snooze 5 min** buttons.
+- **Multi-Monitor Look-Away Break Overlay:** spans all connected displays with an avatar-themed calming backdrop, a distinct animated break scene for each avatar (twilight pine hills, sunset window sill, lotus pond, pastel meadow, or sunny park hill), a matching circular countdown ring, rotating eye-care tips, and **Skip Break** / **Snooze 5 min** buttons.
 - **Optional Gentle Chime:** off by default; toggleable in the menu bar.
 - **Persistent Settings:** saved automatically to `~/Library/Application Support/LookAway/config.conf`.
 
@@ -92,7 +93,7 @@ cp -R target/release/LookAway.app /Applications/
 - `src/main.rs` — CLI flags and AppKit accessory launch loop
 - `src/config.rs` — Settings struct, presets, and config file load/save
 - `src/state.rs` — Scheduler state machine, idle handling, and blink/fade easing math
-- `src/mascot.rs` — Procedural Retina vector renderer for all 4 avatars (**Pipo**, **Momo**, **Boba**, **Mochi**), horizon scene, progress ring, and matching menu bar icons
+- `src/mascot.rs` — Procedural Retina vector renderer for all 5 avatars (**Pipo**, **Momo**, **Boba**, **Mochi**, **Miso**), per-avatar break scenes & perches, progress ring, and matching menu bar icons
 - `src/overlay.rs` — Floating click-through blink panel and multi-monitor look-away break panels
 - `src/app.rs` — `NSApplicationDelegate`, menu bar UI, actions, and `CGEventSource` idle polling
 - `scripts/bundle_app.sh` — Packages `target/release/LookAway.app` with `LSUIElement = true`
