@@ -58,8 +58,8 @@ define_class!(
             *self.ivars().blink_overlay.borrow_mut() = Some(BlinkOverlay::new(mtm));
             *self.ivars().look_away_overlay.borrow_mut() = Some(LookAwayOverlay::new(mtm));
 
-            // Respect initial perched mode if enabled in config.
-            {
+            // Respect initial perched mode if enabled in config (unless immediately previewing a break).
+            if !matches!(self.ivars().launch_action, LaunchAction::PreviewBreak) {
                 let s = self.ivars().state.borrow();
                 if s.config.blink_style == BlinkStyle::Perched && s.config.blink_interval_secs > 0 {
                     if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
@@ -69,6 +69,8 @@ define_class!(
                                 mascot: s.config.mascot,
                                 pose: MascotPose {
                                     alpha: s.config.blink_opacity * 0.85,
+                                    show_perch: true,
+                                    show_soft_halo: true,
                                     ..MascotPose::default()
                                 },
                                 ..BlinkViewData::default()
@@ -114,19 +116,13 @@ define_class!(
 
         #[unsafe(method(togglePause:))]
         fn on_toggle_pause(&self, _sender: &AnyObject) {
-            {
+            let paused = {
                 let mut s = self.ivars().state.borrow_mut();
                 s.toggle_pause();
-                if s.paused {
-                    if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
-                        ov.hide();
-                    }
-                    if let Some(ov) = self.ivars().look_away_overlay.borrow().as_ref() {
-                        ov.hide();
-                    }
-                    s.look_away_active = false;
-                    s.look_away_started_at = None;
-                }
+                s.paused
+            };
+            if paused {
+                self.hide_all_overlays();
             }
             self.refresh_menu_state();
         }
@@ -233,9 +229,28 @@ define_class!(
                     if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
                         ov.hide();
                     }
-                } else if style == BlinkStyle::Perched && s.config.blink_interval_secs > 0 {
+                } else if style == BlinkStyle::Perched
+                    && s.config.blink_interval_secs > 0
+                    && !s.look_away_active
+                    && !s.is_paused(Instant::now())
+                {
                     if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
-                        ov.sync_perched_visibility(style, s.is_paused(Instant::now()), s.config.blink_position);
+                        ov.sync_perched_visibility(
+                            style,
+                            false,
+                            s.config.blink_position,
+                            BlinkViewData {
+                                mascot: s.config.mascot,
+                                pose: MascotPose {
+                                    alpha: s.config.blink_opacity * 0.76,
+                                    show_perch: true,
+                                    show_soft_halo: true,
+                                    time: s.total_time,
+                                    ..MascotPose::default()
+                                },
+                                ..BlinkViewData::default()
+                            },
+                        );
                     }
                 }
             }
@@ -299,7 +314,12 @@ define_class!(
         fn on_show_research_stats(&self, _sender: &AnyObject) {
             let mtm = self.mtm();
             let app = NSApplication::sharedApplication(mtm);
-            app.activate();
+            if app.respondsToSelector(sel!(activate)) {
+                app.activate();
+            } else {
+                #[allow(deprecated)]
+                app.activateIgnoringOtherApps(true);
+            }
             let alert = NSAlert::new(mtm);
             alert.setMessageText(&NSString::from_str("Eye Health Science Behind LookAway"));
             alert.setInformativeText(&NSString::from_str(
@@ -766,6 +786,9 @@ impl AppDelegate {
     }
 
     fn show_look_away_overlay(&self, now: Instant) {
+        if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
+            ov.hide();
+        }
         let s = self.ivars().state.borrow();
         let data = LookAwayViewData {
             mascot: s.config.mascot,

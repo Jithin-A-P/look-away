@@ -335,11 +335,15 @@ impl BlinkOverlay {
         *self.visible.borrow_mut() = false;
     }
 
-    pub fn sync_perched_visibility(&self, style: BlinkStyle, paused: bool, position: BlinkPosition) {
+    pub fn sync_perched_visibility(
+        &self,
+        style: BlinkStyle,
+        paused: bool,
+        position: BlinkPosition,
+        data: BlinkViewData,
+    ) {
         if style == BlinkStyle::Perched && !paused {
-            self.reposition(position);
-            self.panel.orderFrontRegardless();
-            *self.visible.borrow_mut() = true;
+            self.show(position, data);
         }
     }
 }
