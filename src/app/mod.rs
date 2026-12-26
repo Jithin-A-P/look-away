@@ -1,26 +1,22 @@
+mod menu;
+mod platform;
+
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
-use objc2_app_kit::{
-    NSAlert, NSApplication, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn,
-    NSMenu, NSMenuItem, NSSound, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
-    NSWorkspace,
-};
-use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
-use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSString, NSTimer, NSURL};
+use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSMenuItem, NSStatusItem};
+use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSTimer};
 
-use crate::config::{
-    BlinkPosition, BlinkStyle, Config, Mascot, BLINK_PRESETS, LOOK_AWAY_DURATIONS,
-    LOOK_AWAY_PRESETS,
-};
-use crate::mascot::{create_menu_bar_icon, MascotPose};
+use crate::config::{BlinkPosition, BlinkStyle, Config};
+use crate::mascots::{Mascot, MascotPose};
+use crate::overlay::look_away::TIPS;
 use crate::overlay::{BlinkOverlay, BlinkViewData, LookAwayOverlay, LookAwayViewData};
 use crate::state::{
-    blink_peek_pose, ease_out_cubic, format_duration_short, perched_blink_amount, SchedulerState,
-    BLINK_PEEK_DURATION, BLINK_PERCHED_PULSE_DURATION,
+    blink_peek_pose, ease_out_cubic, perched_blink_amount, SchedulerState, BLINK_PEEK_DURATION,
+    BLINK_PERCHED_PULSE_DURATION,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -31,10 +27,10 @@ pub enum LaunchAction {
 }
 
 pub struct AppDelegateIvars {
-    state: RefCell<SchedulerState>,
-    status_item: RefCell<Option<Retained<NSStatusItem>>>,
-    status_label_item: RefCell<Option<Retained<NSMenuItem>>>,
-    pause_item: RefCell<Option<Retained<NSMenuItem>>>,
+    pub(super) state: RefCell<SchedulerState>,
+    pub(super) status_item: RefCell<Option<Retained<NSStatusItem>>>,
+    pub(super) status_label_item: RefCell<Option<Retained<NSMenuItem>>>,
+    pub(super) pause_item: RefCell<Option<Retained<NSMenuItem>>>,
     blink_overlay: RefCell<Option<BlinkOverlay>>,
     look_away_overlay: RefCell<Option<LookAwayOverlay>>,
     timer: RefCell<Option<Retained<NSTimer>>>,
@@ -58,8 +54,8 @@ define_class!(
             *self.ivars().blink_overlay.borrow_mut() = Some(BlinkOverlay::new(mtm));
             *self.ivars().look_away_overlay.borrow_mut() = Some(LookAwayOverlay::new(mtm));
 
-            // Respect initial perched mode if enabled in config.
-            {
+            // Respect initial perched mode if enabled in config (unless immediately previewing a break).
+            if !matches!(self.ivars().launch_action, LaunchAction::PreviewBreak) {
                 let s = self.ivars().state.borrow();
                 if s.config.blink_style == BlinkStyle::Perched && s.config.blink_interval_secs > 0 {
                     if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
@@ -69,6 +65,8 @@ define_class!(
                                 mascot: s.config.mascot,
                                 pose: MascotPose {
                                     alpha: s.config.blink_opacity * 0.85,
+                                    show_perch: true,
+                                    show_soft_halo: true,
                                     ..MascotPose::default()
                                 },
                                 ..BlinkViewData::default()
@@ -114,19 +112,13 @@ define_class!(
 
         #[unsafe(method(togglePause:))]
         fn on_toggle_pause(&self, _sender: &AnyObject) {
-            {
+            let paused = {
                 let mut s = self.ivars().state.borrow_mut();
                 s.toggle_pause();
-                if s.paused {
-                    if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
-                        ov.hide();
-                    }
-                    if let Some(ov) = self.ivars().look_away_overlay.borrow().as_ref() {
-                        ov.hide();
-                    }
-                    s.look_away_active = false;
-                    s.look_away_started_at = None;
-                }
+                s.paused
+            };
+            if paused {
+                self.hide_all_overlays();
             }
             self.refresh_menu_state();
         }
@@ -233,9 +225,28 @@ define_class!(
                     if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
                         ov.hide();
                     }
-                } else if style == BlinkStyle::Perched && s.config.blink_interval_secs > 0 {
+                } else if style == BlinkStyle::Perched
+                    && s.config.blink_interval_secs > 0
+                    && !s.look_away_active
+                    && !s.is_paused(Instant::now())
+                {
                     if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
-                        ov.sync_perched_visibility(style, s.is_paused(Instant::now()), s.config.blink_position);
+                        ov.sync_perched_visibility(
+                            style,
+                            false,
+                            s.config.blink_position,
+                            BlinkViewData {
+                                mascot: s.config.mascot,
+                                pose: MascotPose {
+                                    alpha: s.config.blink_opacity * 0.76,
+                                    show_perch: true,
+                                    show_soft_halo: true,
+                                    time: s.total_time,
+                                    ..MascotPose::default()
+                                },
+                                ..BlinkViewData::default()
+                            },
+                        );
                     }
                 }
             }
@@ -297,38 +308,13 @@ define_class!(
 
         #[unsafe(method(showResearchStats:))]
         fn on_show_research_stats(&self, _sender: &AnyObject) {
-            let mtm = self.mtm();
-            let app = NSApplication::sharedApplication(mtm);
-            app.activate();
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str("Eye Health Science Behind LookAway"));
-            alert.setInformativeText(&NSString::from_str(
-                "• Normal relaxed blink rate: 15–20 blinks/min (every 3–4s).\n\
-                 • During screen focus: drops to 5–7 blinks/min (every 8–12s), with more incomplete blinks that accelerate tear evaporation.\n\
-                 • Clinical blink apps (e.g. WinkWell trials): use gentle 1.5s visual cues every 5s. Default here is 8s (balanced) with a 5s preset for dry eyes.\n\
-                 • 20-20-20 rule: every 20 min, look 20 ft away for 20s to relax ciliary focusing muscles & encourage full blinks.\n\
-                 • Ergonomics tip: keep your screen 15–20° below eye level to lower exposed eye surface and reduce incomplete blinks.\n\n\
-                 Idle Detection: if you step away for 2 minutes, the 20-minute timer resets automatically.",
-            ));
-            alert.addButtonWithTitle(&NSString::from_str("Got It"));
-            alert.runModal();
+            platform::show_research_stats(self.mtm());
         }
 
         #[unsafe(method(openConfigFolder:))]
         fn on_open_config_folder(&self, _sender: &AnyObject) {
-            if let Some(dir) = Config::config_dir() {
-                let _ = std::fs::create_dir_all(&dir);
-                if let Some(cfg_path) = Config::config_path() {
-                    if !cfg_path.exists() {
-                        let _ = self.ivars().state.borrow().config.save();
-                    }
-                }
-                if let Some(url_str) = dir.to_str() {
-                    let ns_path = NSString::from_str(url_str);
-                    let url = NSURL::fileURLWithPath(&ns_path);
-                    NSWorkspace::sharedWorkspace().openURL(&url);
-                }
-            }
+            let cfg = self.ivars().state.borrow().config.clone();
+            platform::open_config_folder(&cfg);
         }
 
         #[unsafe(method(quitApp:))]
@@ -355,226 +341,6 @@ impl AppDelegate {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn setup_status_bar(&self, mtm: MainThreadMarker) {
-        let bar = NSStatusBar::systemStatusBar();
-        let item = bar.statusItemWithLength(NSVariableStatusItemLength);
-        if let Some(btn) = item.button(mtm) {
-            let mascot = self.ivars().state.borrow().config.mascot;
-            let icon = create_menu_bar_icon(mascot, false);
-            btn.setImage(Some(&icon));
-            btn.setToolTip(Some(&NSString::from_str(&format!(
-                "LookAway — {} Eye Care",
-                mascot.name()
-            ))));
-        }
-        *self.ivars().status_item.borrow_mut() = Some(item);
-        self.rebuild_menu();
-    }
-
-    fn rebuild_menu(&self) {
-        let mtm = self.mtm();
-        let menu = NSMenu::new(mtm);
-        menu.setAutoenablesItems(false);
-
-        let target_obj: &AnyObject = self.as_ref();
-
-        // Live status row (disabled info item).
-        let status_line = NSMenuItem::new(mtm);
-        status_line.setEnabled(false);
-        menu.addItem(&status_line);
-        *self.ivars().status_label_item.borrow_mut() = Some(status_line);
-
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-
-        // Pause / Resume controls.
-        let pause_item = self.make_item(mtm, "Pause Reminders", sel!(togglePause:), 0, target_obj, false);
-        menu.addItem(&pause_item);
-        *self.ivars().pause_item.borrow_mut() = Some(pause_item);
-
-        menu.addItem(&self.make_item(mtm, "Pause for 30 Minutes", sel!(pause30Min:), 0, target_obj, false));
-        menu.addItem(&self.make_item(mtm, "Pause for 1 Hour", sel!(pause1Hour:), 0, target_obj, false));
-
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-
-        // Instant previews.
-        menu.addItem(&self.make_item(mtm, "Preview Blink Reminder", sel!(previewBlink:), 0, target_obj, false));
-        menu.addItem(&self.make_item(mtm, "Take Look-Away Break Now", sel!(previewBreak:), 0, target_obj, false));
-
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-
-        // Config submenus.
-        let cfg = self.ivars().state.borrow().config.clone();
-
-        let avatar_menu = NSMenu::new(mtm);
-        for (i, mascot) in Mascot::all().iter().enumerate() {
-            avatar_menu.addItem(&self.make_item(
-                mtm,
-                mascot.menu_label(),
-                sel!(setMascot:),
-                i as isize,
-                target_obj,
-                cfg.mascot == *mascot,
-            ));
-        }
-        let avatar_parent = NSMenuItem::new(mtm);
-        avatar_parent.setTitle(&NSString::from_str("Avatar"));
-        avatar_parent.setSubmenu(Some(&avatar_menu));
-        menu.addItem(&avatar_parent);
-
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-
-        let blink_menu = NSMenu::new(mtm);
-        for &(secs, label) in BLINK_PRESETS {
-            blink_menu.addItem(&self.make_item(
-                mtm,
-                label,
-                sel!(setBlinkInterval:),
-                secs as isize,
-                target_obj,
-                cfg.blink_interval_secs == secs,
-            ));
-        }
-        let blink_parent = NSMenuItem::new(mtm);
-        blink_parent.setTitle(&NSString::from_str("Blink Interval"));
-        blink_parent.setSubmenu(Some(&blink_menu));
-        menu.addItem(&blink_parent);
-
-        let style_menu = NSMenu::new(mtm);
-        style_menu.addItem(&self.make_item(
-            mtm,
-            BlinkStyle::PeekAndFade.label(),
-            sel!(setBlinkStyle:),
-            0,
-            target_obj,
-            cfg.blink_style == BlinkStyle::PeekAndFade,
-        ));
-        style_menu.addItem(&self.make_item(
-            mtm,
-            BlinkStyle::Perched.label(),
-            sel!(setBlinkStyle:),
-            1,
-            target_obj,
-            cfg.blink_style == BlinkStyle::Perched,
-        ));
-        let style_parent = NSMenuItem::new(mtm);
-        style_parent.setTitle(&NSString::from_str("Blink Style"));
-        style_parent.setSubmenu(Some(&style_menu));
-        menu.addItem(&style_parent);
-
-        let pos_menu = NSMenu::new(mtm);
-        for (i, pos) in BlinkPosition::all().iter().enumerate() {
-            pos_menu.addItem(&self.make_item(
-                mtm,
-                pos.label(),
-                sel!(setBlinkPosition:),
-                i as isize,
-                target_obj,
-                cfg.blink_position == *pos,
-            ));
-        }
-        let pos_parent = NSMenuItem::new(mtm);
-        pos_parent.setTitle(&NSString::from_str("Blink Position"));
-        pos_parent.setSubmenu(Some(&pos_menu));
-        menu.addItem(&pos_parent);
-
-        let look_menu = NSMenu::new(mtm);
-        for &(secs, label) in LOOK_AWAY_PRESETS {
-            look_menu.addItem(&self.make_item(
-                mtm,
-                label,
-                sel!(setLookAwayInterval:),
-                secs as isize,
-                target_obj,
-                cfg.look_away_interval_secs == secs,
-            ));
-        }
-        let look_parent = NSMenuItem::new(mtm);
-        look_parent.setTitle(&NSString::from_str("Look-Away Interval"));
-        look_parent.setSubmenu(Some(&look_menu));
-        menu.addItem(&look_parent);
-
-        let dur_menu = NSMenu::new(mtm);
-        for &(secs, label) in LOOK_AWAY_DURATIONS {
-            dur_menu.addItem(&self.make_item(
-                mtm,
-                label,
-                sel!(setLookAwayDuration:),
-                secs as isize,
-                target_obj,
-                cfg.look_away_duration_secs == secs,
-            ));
-        }
-        let dur_parent = NSMenuItem::new(mtm);
-        dur_parent.setTitle(&NSString::from_str("Break Duration"));
-        dur_parent.setSubmenu(Some(&dur_menu));
-        menu.addItem(&dur_parent);
-
-        menu.addItem(&self.make_item(
-            mtm,
-            "Gentle Break Chime",
-            sel!(toggleSound:),
-            0,
-            target_obj,
-            cfg.sound_enabled,
-        ));
-
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-
-        menu.addItem(&self.make_item(
-            mtm,
-            "Research & Interval Science…",
-            sel!(showResearchStats:),
-            0,
-            target_obj,
-            false,
-        ));
-        menu.addItem(&self.make_item(
-            mtm,
-            "Open Settings Folder",
-            sel!(openConfigFolder:),
-            0,
-            target_obj,
-            false,
-        ));
-
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-
-        menu.addItem(&self.make_item(mtm, "Quit LookAway", sel!(quitApp:), 0, target_obj, false));
-
-        if let Some(item) = self.ivars().status_item.borrow().as_ref() {
-            item.setMenu(Some(&menu));
-        }
-
-        self.refresh_menu_state();
-    }
-
-    fn make_item(
-        &self,
-        mtm: MainThreadMarker,
-        title: &str,
-        action: objc2::runtime::Sel,
-        tag: isize,
-        target: &AnyObject,
-        checked: bool,
-    ) -> Retained<NSMenuItem> {
-        let item = unsafe {
-            NSMenuItem::initWithTitle_action_keyEquivalent(
-                NSMenuItem::alloc(mtm),
-                &NSString::from_str(title),
-                Some(action),
-                &NSString::from_str(""),
-            )
-        };
-        unsafe { item.setTarget(Some(target)) };
-        item.setTag(tag);
-        item.setState(if checked {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
-        item
-    }
-
     fn start_timer(&self) {
         // 30 FPS tick gives buttery-smooth avatar blinks, cloud drifts, and progress ring sweeps
         // while keeping background CPU usage tiny (~<0.3%).
@@ -593,9 +359,23 @@ impl AppDelegate {
 
     fn handle_tick(&self) {
         let now = Instant::now();
-        let idle_secs = query_system_idle_secs();
+        let idle_secs = platform::query_system_idle_secs();
 
-        let (events, mascot, style, opacity, position, paused, total_time, blink_active, blink_progress, look_away_active, break_progress, secs_left, breaks_completed) = {
+        let (
+            events,
+            mascot,
+            style,
+            opacity,
+            position,
+            paused,
+            total_time,
+            blink_active,
+            blink_progress,
+            look_away_active,
+            break_progress,
+            secs_left,
+            breaks_completed,
+        ) = {
             let mut s = self.ivars().state.borrow_mut();
             let anim_dur = match s.config.blink_style {
                 BlinkStyle::PeekAndFade => BLINK_PEEK_DURATION,
@@ -657,7 +437,7 @@ impl AppDelegate {
                 } else {
                     0.0
                 };
-                let tip_index = (breaks_completed as usize) % 4;
+                let tip_index = (breaks_completed as usize) % TIPS.len();
                 ov.update(&LookAwayViewData {
                     mascot,
                     progress: break_progress,
@@ -766,6 +546,9 @@ impl AppDelegate {
     }
 
     fn show_look_away_overlay(&self, now: Instant) {
+        if let Some(ov) = self.ivars().blink_overlay.borrow().as_ref() {
+            ov.hide();
+        }
         let s = self.ivars().state.borrow();
         let data = LookAwayViewData {
             mascot: s.config.mascot,
@@ -774,7 +557,7 @@ impl AppDelegate {
             time: s.total_time,
             mascot_blink: 0.0,
             fade_alpha: 0.05,
-            tip_index: (s.breaks_completed as usize) % 4,
+            tip_index: (s.breaks_completed as usize) % TIPS.len(),
             is_primary: true,
         };
         drop(s);
@@ -792,70 +575,10 @@ impl AppDelegate {
         }
     }
 
-    fn refresh_menu_state(&self) {
-        let now = Instant::now();
-        let (mascot, paused, status_text) = {
-            let s = self.ivars().state.borrow();
-            let mascot = s.config.mascot;
-            let paused = s.is_paused(now);
-            let txt = if let Some(pause_msg) = s.format_pause_remaining(now) {
-                format!("{pause_msg}  •  {} is resting", mascot.name())
-            } else if s.last_idle_reset {
-                "Idle detected — timers ready".to_string()
-            } else if s.look_away_active {
-                format!("Look-away break ({}s left)", s.break_remaining_secs(now).ceil() as u64)
-            } else {
-                let look_str = match s.look_away_remaining_secs() {
-                    Some(rem) => format!("Break in {}", format_duration_short(rem.ceil() as u64)),
-                    None => "Breaks off".to_string(),
-                };
-                let blink_str = if s.config.blink_interval_secs > 0 {
-                    format!("Blink every {}s", s.config.blink_interval_secs)
-                } else {
-                    "Blink off".to_string()
-                };
-                format!("{look_str}  •  {blink_str}")
-            };
-            (mascot, paused, txt)
-        };
-
-        if let Some(label_item) = self.ivars().status_label_item.borrow().as_ref() {
-            label_item.setTitle(&NSString::from_str(&status_text));
-        }
-        if let Some(pause_item) = self.ivars().pause_item.borrow().as_ref() {
-            pause_item.setTitle(&NSString::from_str(if paused {
-                "Resume Reminders"
-            } else {
-                "Pause Reminders"
-            }));
-        }
-        if let Some(status_item) = self.ivars().status_item.borrow().as_ref() {
-            if let Some(btn) = status_item.button(self.mtm()) {
-                let icon = create_menu_bar_icon(mascot, paused);
-                btn.setImage(Some(&icon));
-                btn.setToolTip(Some(&NSString::from_str(&format!(
-                    "LookAway — {} Eye Care",
-                    mascot.name()
-                ))));
-            }
-        }
-    }
-
     fn play_chime(&self) {
         if !self.ivars().state.borrow().config.sound_enabled {
             return;
         }
-        if let Some(sound) = NSSound::soundNamed(&NSString::from_str("Glass")) {
-            sound.setVolume(0.35);
-            sound.play();
-        }
+        platform::play_chime();
     }
-}
-
-/// Queries macOS HID idle time (seconds since last keyboard/mouse/trackpad event).
-fn query_system_idle_secs() -> f64 {
-    CGEventSource::seconds_since_last_event_type(
-        CGEventSourceStateID::HIDSystemState,
-        CGEventType(!0u32), // kCGAnyInputEventType
-    )
 }

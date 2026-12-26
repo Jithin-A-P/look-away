@@ -1,63 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-/// Selectable animated avatar shown in blink cues, look-away breaks, and the menu bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Mascot {
-    #[default]
-    Owl,
-    Cat,
-    Frog,
-    Bunny,
-    Dog,
-}
-
-impl Mascot {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Owl => "owl",
-            Self::Cat => "cat",
-            Self::Frog => "frog",
-            Self::Bunny => "bunny",
-            Self::Dog => "dog",
-        }
-    }
-
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "owl" => Some(Self::Owl),
-            "cat" => Some(Self::Cat),
-            "frog" => Some(Self::Frog),
-            "bunny" => Some(Self::Bunny),
-            "dog" => Some(Self::Dog),
-            _ => None,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Owl => "Pipo",
-            Self::Cat => "Momo",
-            Self::Frog => "Boba",
-            Self::Bunny => "Mochi",
-            Self::Dog => "Miso",
-        }
-    }
-
-    pub fn menu_label(self) -> &'static str {
-        match self {
-            Self::Owl => "Pipo the Owl (Default)",
-            Self::Cat => "Momo the Cat",
-            Self::Frog => "Boba the Frog",
-            Self::Bunny => "Mochi the Bunny",
-            Self::Dog => "Miso the Dog",
-        }
-    }
-
-    pub fn all() -> [Self; 5] {
-        [Self::Owl, Self::Cat, Self::Frog, Self::Bunny, Self::Dog]
-    }
-}
+use crate::mascots::Mascot;
 
 /// Screen corner or edge where the blink reminder mascot appears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,6 +1,6 @@
 mod app;
 mod config;
-mod mascot;
+mod mascots;
 mod overlay;
 mod state;
 

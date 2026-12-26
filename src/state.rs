@@ -72,6 +72,10 @@ impl SchedulerState {
         } else {
             self.paused = true;
             self.pause_until = None;
+            self.blink_active = false;
+            self.blink_started_at = None;
+            self.look_away_active = false;
+            self.look_away_started_at = None;
         }
     }
 
@@ -80,6 +84,8 @@ impl SchedulerState {
         self.pause_until = Some(now + duration);
         self.blink_active = false;
         self.blink_started_at = None;
+        self.look_away_active = false;
+        self.look_away_started_at = None;
     }
 
     /// Seconds remaining until the next look-away break (None if disabled).
@@ -400,6 +406,49 @@ mod tests {
         s.snooze_look_away(300);
         assert!(!s.look_away_active);
         assert!((s.look_away_remaining_secs().unwrap() - 300.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn toggle_pause_clears_active_blink_and_break() {
+        let now = Instant::now();
+        let mut s = SchedulerState::new(Config::default(), now);
+        s.trigger_blink(now);
+        assert!(s.blink_active);
+        s.toggle_pause();
+        assert!(s.paused);
+        assert!(!s.blink_active);
+        assert!(s.blink_started_at.is_none());
+
+        s.toggle_pause();
+        assert!(!s.paused);
+        s.trigger_look_away(now);
+        assert!(s.look_away_active);
+        s.toggle_pause();
+        assert!(s.paused);
+        assert!(!s.look_away_active);
+        assert!(s.look_away_started_at.is_none());
+    }
+
+    #[test]
+    fn pause_for_clears_active_break_and_prevents_completion() {
+        let now = Instant::now();
+        let cfg = Config {
+            look_away_duration_secs: 20,
+            ..Config::default()
+        };
+        let mut s = SchedulerState::new(cfg, now);
+        s.trigger_look_away(now);
+        assert!(s.look_away_active);
+
+        s.pause_for(Duration::from_secs(30 * 60), now);
+        assert!(s.is_paused(now));
+        assert!(!s.look_away_active);
+        assert!(s.look_away_started_at.is_none());
+        assert!(!s.blink_active);
+
+        let ev = s.tick(now + Duration::from_secs(25), 0.0, BLINK_PEEK_DURATION);
+        assert!(!ev.end_look_away);
+        assert_eq!(s.breaks_completed, 0);
     }
 
     #[test]

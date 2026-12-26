@@ -93,9 +93,20 @@ cp -R target/release/LookAway.app /Applications/
 - `src/main.rs` — CLI flags and AppKit accessory launch loop
 - `src/config.rs` — Settings struct, presets, and config file load/save
 - `src/state.rs` — Scheduler state machine, idle handling, and blink/fade easing math
-- `src/mascot.rs` — Procedural Retina vector renderer for all 5 avatars (**Pipo**, **Momo**, **Boba**, **Mochi**, **Miso**), per-avatar break scenes & perches, progress ring, and matching menu bar icons
-- `src/overlay.rs` — Floating click-through blink panel and multi-monitor look-away break panels
-- `src/app.rs` — `NSApplicationDelegate`, menu bar UI, actions, and `CGEventSource` idle polling
+- `src/mascots/` — Procedural Retina vector avatars, per-avatar perches, break scenes, and menu bar icons
+  - `mod.rs` — `Mascot` enum, metadata, `MascotPose`, `BreakTheme`, and exhaustive dispatch
+  - `primitives.rs` — Shared color, transform, oval, halo, eye, sparkle, and text helpers
+  - `scene_helpers.rs` — Shared sky gradient, sun glow, clouds, hills, and ambient motion helpers
+  - `owl.rs`, `cat.rs`, `frog.rs`, `bunny.rs`, `dog.rs` — Self-contained avatar art, perch, break scene, and icon for each companion
+- `src/overlay/` — Floating click-through blink panel, multi-monitor break panels, and shared overlay chrome
+  - `mod.rs` — Shared panel configuration, button builder, and active-screen lookup
+  - `chrome.rs` — Blink pill badge, break card background, and circular countdown progress ring
+  - `blink.rs` — Floating click-through blink canvas and panel controller
+  - `look_away.rs` — Full-screen multi-display look-away canvas, rotating tips, and panel controller
+- `src/app/` — macOS app delegate, menu bar UI, and system integration
+  - `mod.rs` — `AppDelegate`, timer tick loop, and action handlers
+  - `menu.rs` — Menu bar construction and live status/icon refresh
+  - `platform.rs` — `CGEventSource` idle polling, chime playback, research alert, and settings folder launcher
 - `scripts/bundle_app.sh` — Packages `target/release/LookAway.app` with `LSUIElement = true`
 
 ---
